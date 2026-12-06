@@ -97,3 +97,26 @@ pre { background: #F4F6F8; border: 1px solid var(--line); border-radius: 6px; pa
 .notes .ln { color: var(--n1); font-weight: 600; font-size: 8.5pt; padding-top: .5pt; }
 .code-two { gap: 4mm; }
 svg text { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
+
+/* Arabic (right-to-left) */
+body.ar { font-family: "Alexandria", "Schibsted Grotesk", sans-serif; font-size: 10pt; line-height: 1.75; }
+body.ar h1, body.ar h2, body.ar h3, body.ar .fact b { letter-spacing: 0; }
+body.ar h1 { font-size: 36pt; line-height: 1.25; font-weight: 800; }
+body.ar h2 { font-size: 22pt; line-height: 1.35; font-weight: 700; }
+body.ar .lede { font-size: 11.5pt; }
+body.ar .fact b { font-weight: 700; }
+body.ar .steps li { padding-left: 0; padding-right: 8mm; }
+body.ar .steps li::before { left: auto; right: 0; }
+body.ar .fact + .fact { padding-left: 0; padding-right: 4mm; border-left: 0; border-right: 1px solid var(--line); }
+body.ar th, body.ar td { text-align: right; padding: 2mm 0 2mm 2mm; }
+body.ar .code { direction: ltr; }
+body.ar .code figcaption { direction: ltr; }
+body.ar .notes .ln { direction: ltr; text-align: right; }
+body.ar .mono { unicode-bidi: isolate; }
+body.ar .fail-row { grid-template-columns: 1fr 82mm; }
+body.ar .src td { text-align: left; padding: 0 3mm 0 0; }
+body.ar .src td:first-child { text-align: right; padding: 0 2.5mm 0 0; }
+body.ar .src td:last-child { padding-left: 3mm; }
+body.ar .fact b .mono { font-family: "Schibsted Grotesk", sans-serif; font-size: 1em; }
+body.ar .mast span:last-child { white-space: nowrap; }
+body.ar .mast { gap: 6mm; }

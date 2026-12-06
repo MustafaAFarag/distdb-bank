@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<title>بنك موزّع على CockroachDB: بيشتغل إزاي</title>
+<link rel="stylesheet" href="guide.css">
+<style>
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin.woff2) format("woff2");font-weight:400 900;}
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-ext.woff2) format("woff2");font-weight:400 900;unicode-range:U+0100-02BA,U+1E00-1EFF;}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono-latin.woff2) format("woff2");font-weight:400 700;}
+@font-face{font-family:"Alexandria";src:url(fonts/alexandria-arabic.woff2) format("woff2");font-weight:400 900;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFC,U+200C-200E;}
+@font-face{font-family:"Alexandria";src:url(fonts/alexandria-latin.woff2) format("woff2");font-weight:400 900;unicode-range:U+0000-00FF,U+2000-206F,U+2190-21FF;}
+</style>
+</head><body class="ar">
+
+<section class="page cover">
+  <header class="mast">
+    <span>نظم قواعد البيانات الموزعة · خريف 2026 · جامعة الإسكندرية، كلية الحاسبات وعلوم البيانات</span>
+    <span class="mono" dir="ltr">github.com/MustafaAFarag/distdb-bank</span>
+  </header>
+  <h1>بنك حساباته<br>مظبوطة حتى<br>لو نود وقعت.</h1>
+  <p class="lede">API لتحويل الفلوس شغال على كلاستر CockroachDB من 3 نودز. بيعيد المحاولة لو حصل تعارض،
+  عمره ما بينفّذ نفس التحويل مرتين، وبيفضل شغال لو نود اتقفلت فجأة.</p>
+  <div dir="ltr"><svg viewBox="0 0 640 300" class="cluster" role="img" aria-label="Three nodes, each holding a replica of every range">
+<rect x="0.0" y="40" width="180" height="196" rx="10" fill="#fff" stroke="#2B59D9" stroke-width="2"/>
+<text x="16.0" y="70" font-family="Alexandria" font-size="13.8" fill="#2B59D9" font-weight="700" text-anchor="end"  direction="rtl">نود 1</text>
+<text x="164.0" y="70" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="end" >:26257</text>
+<rect x="26.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="60.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="94.0" y="88" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="128.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="26.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="60.0" y="122" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="94.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="128.0" y="122" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="26.0" y="156" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="60.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="94.0" y="156" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="128.0" y="156" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<text x="16.0" y="225" font-family="Alexandria" font-size="10.120000000000001" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">ليدر لـ 6 من 12 رينج</text>
+<rect x="230.0" y="40" width="180" height="196" rx="10" fill="#fff" stroke="#0E8F82" stroke-width="2"/>
+<text x="246.0" y="70" font-family="Alexandria" font-size="13.8" fill="#0E8F82" font-weight="700" text-anchor="end"  direction="rtl">نود 2</text>
+<text x="394.0" y="70" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="end" >:26258</text>
+<rect x="256.0" y="88" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="290.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="324.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="358.0" y="88" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="256.0" y="122" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="290.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="324.0" y="122" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="358.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="256.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="290.0" y="156" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="324.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="358.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<text x="246.0" y="225" font-family="Alexandria" font-size="10.120000000000001" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">ليدر لـ 5 من 12 رينج</text>
+<rect x="460.0" y="40" width="180" height="196" rx="10" fill="#fff" stroke="#D4820F" stroke-width="2"/>
+<text x="476.0" y="70" font-family="Alexandria" font-size="13.8" fill="#D4820F" font-weight="700" text-anchor="end"  direction="rtl">نود 3</text>
+<text x="624.0" y="70" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="end" >:26259</text>
+<rect x="486.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="520.0" y="88" width="26" height="26" rx="4" fill="#D4820F" stroke="#D4820F" stroke-width="1.5"/>
+<rect x="554.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="588.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="486.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="520.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="554.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="588.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="486.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="520.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="554.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="588.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<text x="476.0" y="225" font-family="Alexandria" font-size="10.120000000000001" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">ليدر لـ 1 من 12 رينج</text>
+<line x1="184.0" y1="140" x2="226.0" y2="140" stroke="#111418" stroke-width="1.5" stroke-dasharray="3 4"/>
+<line x1="414.0" y1="140" x2="456.0" y2="140" stroke="#111418" stroke-width="1.5" stroke-dasharray="3 4"/>
+<text x="320.0" y="275" font-family="Alexandria" font-size="11.040000000000001" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">Raft بيخلّي التلات نسخ زي بعض: الكتابة بتتعمل commit لما 2 من 3 نودز يوافقوا</text>
+</svg></div>
+  <p class="caption">كل نود شايلة نسخة من كل رينج في داتا البنك. المربع المليان معناه إن النود دي هي الليدر
+  للرينج ده: هي اللي بترد على القراية وبتنسّق الكتابة. التلات نودز كلهم ليدرز لحاجة.</p>
+  <div class="facts">
+    <div class="fact"><b><span class="mono" dir="ltr">200/200</span></b><span>تحويل نجح تحت الضغط</span></div>
+    <div class="fact"><b><span class="mono" dir="ltr">386/386</span></b><span>نجحوا والنود مقفولة</span></div>
+    <div class="fact"><b>0</b><span>تحويل اتنفّذ مرتين</span></div>
+    <div class="fact"><b>مظبوط</b><span>إجمالي الفلوس، في كل مرة</span></div>
+  </div>
+  <footer class="team">
+    <div class="team-h"><b>الفريق</b></div>
+    <div>محمد سمير عبدالله <span class="mono">23011475</span></div>
+    <div>عبدالرحمن ابراهيم دسوقي <span class="mono">23011100</span></div>
+    <div>مصطفى اشرف سعد <span class="mono">23012069</span></div>
+    <div>يوسف شريف محمد سمير <span class="mono">23011187</span></div>
+    <div>عمرو شريف سليمان <span class="mono">23011396</span></div>
+    <div>مهيمن هاني محمد <span class="mono">23011572</span></div>
+  </footer>
+</section>
+
+<section class="page">
+  <h2>تحويل واحد من الأول للآخر</h2>
+  <p class="lede">الكلاينت بيبعت كي مع كل تحويل. أي نود ممكن تستلم الريكوست، والنودز اللي شايلة الداتا
+  بيتفقوا على الكتابة قبل ما حد يتقاله إنها نجحت.</p>
+  <div dir="ltr"><svg viewBox="0 0 640 200" role="img" aria-label="Path of one transfer">
+<rect x="10" y="20" width="140" height="82" rx="10" fill="#fff" stroke="#111418" stroke-width="1.5"/>
+<text x="24" y="46" font-family="Alexandria" font-size="12.88" fill="#111418" font-weight="700" text-anchor="end"  direction="rtl">الكلاينت</text>
+<text x="24" y="68" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >POST /transfers</text>
+<text x="24" y="86" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >+ Idempotency-Key</text>
+<rect x="175" y="20" width="140" height="82" rx="10" fill="#fff" stroke="#111418" stroke-width="1.5"/>
+<text x="189" y="46" font-family="Schibsted Grotesk" font-size="14" fill="#111418" font-weight="700" text-anchor="start" >API</text>
+<text x="189" y="68" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >FastAPI + psycopg</text>
+<text x="189" y="86" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">لوب الـ retry</text>
+<rect x="340" y="20" width="140" height="82" rx="10" fill="#fff" stroke="#111418" stroke-width="1.5"/>
+<text x="354" y="46" font-family="Alexandria" font-size="12.88" fill="#111418" font-weight="700" text-anchor="end"  direction="rtl">أي نود</text>
+<text x="354" y="68" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">أول هوست شغال</text>
+<text x="354" y="86" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">بترتيب عشوائي</text>
+<path d="M154 61 H172" stroke="#111418" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M319 61 H337" stroke="#111418" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M480 61 H505" stroke="#111418" stroke-width="1.5" marker-end="url(#ah)"/>
+<rect x="510" y="12" width="120" height="26" rx="6" fill="#2B59D9"/>
+<text x="522" y="29" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">نسخة نود 1</text>
+<rect x="510" y="46" width="120" height="26" rx="6" fill="#0E8F82"/>
+<text x="522" y="63" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">نسخة نود 2</text>
+<rect x="510" y="80" width="120" height="26" rx="6" fill="#D4820F"/>
+<text x="522" y="97" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">نسخة نود 3</text>
+<text x="570" y="128" font-family="Alexandria" font-size="10.120000000000001" fill="#111418" font-weight="600" text-anchor="middle"  direction="rtl">2 من 3 وافقوا = commit</text>
+<path d="M570 140 V170 H80 V108" fill="none" stroke="#5A6370" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#ahm)"/>
+<text x="325" y="190" font-family="Alexandria" font-size="10.120000000000001" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">201 Created  ·  X-Serving-Node: 3  ·  نفس الـ id لو الكي اتبعت قبل كده</text>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#111418"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#5A6370"/></marker></defs>
+</svg></div>
+  <div class="steps">
+    <h3>جوّه الترانزاكشن</h3>
+    <ol>
+      <li><b>الكي ده اتشاف قبل كده؟</b> رجّع التحويل المتسجل. مفيش فلوس بتتحرك.</li>
+      <li><b>اقفل الحسابين</b> بترتيب الـ id، واتأكد إنهم موجودين والرصيد يكفي.</li>
+      <li><b>سجّل التحويل.</b> عمود الكي <span class="mono" dir="ltr">UNIQUE</span>: لو فيه نسخة بتسابقه، مش هتتسجل.</li>
+      <li><b>حرّك الفلوس</b>، وبعدين commit عن طريق Raft.</li>
+    </ol>
+  </div>
+  <h3>ليه السكيما مناسبة لكلاستر</h3>
+  <div dir="ltr"><svg viewBox="0 0 640 92" role="img" aria-label="UUID key space split in three">
+<rect x="10.0" y="22" width="202.66666666666666" height="30" rx="6" fill="#2B59D9" opacity="0.92"/>
+<text x="22.0" y="42" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">رينج 1  ·  الليدر نود 1</text>
+<rect x="216.66666666666666" y="22" width="202.66666666666666" height="30" rx="6" fill="#D4820F" opacity="0.92"/>
+<text x="228.66666666666666" y="42" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">رينج 2  ·  الليدر نود 3</text>
+<rect x="423.3333333333333" y="22" width="202.66666666666666" height="30" rx="6" fill="#0E8F82" opacity="0.92"/>
+<text x="435.3333333333333" y="42" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">رينج 3  ·  الليدر نود 2</text>
+<text x="10" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="start" >00000000…</text>
+<text x="216.66666666666666" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >55555555…</text>
+<text x="423.3333333333333" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >aaaaaaaa…</text>
+<text x="630" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >ffffffff…</text>
+<text x="10" y="14" font-family="Alexandria" font-size="10.120000000000001" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">accounts و transfers والاندكسين: مفاتيح UUID عشوائية، متقسمة 3 حتت ومتوزعة على النودز</text>
+</svg></div>
+  <div class="two">
+    <p><b>مفاتيح UUID عشوائية.</b> لو الـ ids متسلسلة، كل insert هيروح لآخر رينج، ونود واحدة هتشيل كل
+    الكتابة.</p>
+    <p><b>تقسيم وتوزيع من الأول.</b> الجدول الجديد بيبقى رينج واحد ليه ليدر واحد. قبل التقسيم نود 1 كانت
+    ليدر للـ 4 رينجات بتوع البنك، وبعده التلات نودز بقوا ليدرز.</p>
+  </div>
+</section>
+
+<section class="page">
+  <h2>3 طرق التحويل ممكن يفشل بيها</h2>
+  <p class="lede">كل مشكلة ليها حل واحد في <span class="mono" dir="ltr">app/db.py</span>، والحلول شغالين مع بعض: إعادة المحاولة آمنة
+  بس عشان كل كتابة idempotent.</p>
+  <div class="fail">
+    <div class="fail-row">
+      <div class="fail-text"><h3>تحويلين خبطوا في بعض</h3>
+      <p>CockroachDB شغال serializable، فواحد منهم بيتلغي بـ <span class="mono" dir="ltr">40001</span>. الأبلكيشن بيعيد الترانزاكشن
+      كلها بعد استراحة قصيرة بتكبر كل مرة.</p>
+      <p class="proof">180 تحويل من نفس الحساب في نفس اللحظة: 180/180 نجحوا، و11 retry.</p></div>
+      <div dir="ltr"><svg viewBox="0 0 300 120" role="img" aria-label="Retry after serialization failure">
+<rect x="0" y="20" width="110" height="26" rx="5" fill="#fff" stroke="#D7322B" stroke-width="1.5"/>
+<text x="10" y="37" font-family="Alexandria" font-size="10.120000000000001" fill="#D7322B" font-weight="600" text-anchor="end"  direction="rtl">محاولة 1</text>
+<text x="10" y="64" font-family="Alexandria" font-size="9.66" fill="#D7322B" font-weight="400" text-anchor="end"  direction="rtl">40001: تعارض</text>
+<path d="M115 33 H160" stroke="#5A6370" stroke-width="1.5" stroke-dasharray="2 3"/>
+<text x="137" y="26" font-family="Alexandria" font-size="9.200000000000001" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">استنى</text>
+<rect x="165" y="20" width="110" height="26" rx="5" fill="#111418"/>
+<text x="175" y="37" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">محاولة 2</text>
+<text x="175" y="64" font-family="JetBrains Mono" font-size="10.5" fill="#111418" font-weight="400" text-anchor="start" >commit</text>
+<text x="0" y="100" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">الانتظار بيتضاعف من 50ms لحد 2s بعشوائية، لحد 10 محاولات</text>
+</svg></div>
+    </div>
+    <div class="fail-row">
+      <div class="fail-text"><h3>الرد عمره ما وصل</h3>
+      <p>الـ commit نجح بس النود ماتت قبل ما ترد. الـ retry بيلاقي الـ idempotency key وبيرجّع نفس التحويل
+      بدل ما يدفع مرتين.</p>
+      <p class="proof">حصلت فعلاً عند t+4.0s في تيست قفل النود، والرد رجع من نود 3.</p></div>
+      <div dir="ltr"><svg viewBox="0 0 300 120" role="img" aria-label="Lost reply, replayed safely">
+<rect x="0" y="12" width="130" height="26" rx="5" fill="#2B59D9"/>
+<text x="10" y="29" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">commit على نود 1</text>
+<path d="M135 25 H165" stroke="#D7322B" stroke-width="2"/>
+<path d="M145 17 L155 33 M155 17 L145 33" stroke="#D7322B" stroke-width="2"/>
+<text x="170" y="29" font-family="Alexandria" font-size="10.120000000000001" fill="#D7322B" font-weight="600" text-anchor="end"  direction="rtl">الرد ضاع</text>
+<rect x="0" y="54" width="130" height="26" rx="5" fill="#D4820F"/>
+<text x="10" y="71" font-family="Alexandria" font-size="10.120000000000001" fill="#fff" font-weight="600" text-anchor="end"  direction="rtl">retry على نود 3</text>
+<text x="140" y="71" font-family="Alexandria" font-size="10.120000000000001" fill="#111418" font-weight="600" text-anchor="end"  direction="rtl">لقى الكي ← نفس الـ id</text>
+<text x="0" y="104" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">الفلوس بتتحرك مرة واحدة، حتى لو الكلاينت مش عارف</text>
+</svg></div>
+    </div>
+    <div class="fail-row">
+      <div class="fail-text"><h3>نود واقعة</h3>
+      <p>الـ connection string فيه التلات نودز بترتيب عشوائي جديد كل مرة. psycopg بيعدّي النود الواقعة،
+      ولو الاتصال وقع في نص الترانزاكشن بيتعاد على نود شغالة.</p>
+      <p class="proof">ونود 1 واقعة: 173/173 اتخدموا من نود 2 و 3.</p></div>
+      <div dir="ltr"><svg viewBox="0 0 300 120" role="img" aria-label="Dead node skipped at connect">
+<rect x="0" y="14" width="90" height="30" rx="5" fill="#fff" stroke="#D7322B" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="45" y="34" font-family="JetBrains Mono" font-size="11" fill="#D7322B" font-weight="600" text-anchor="middle" >:26257</text>
+<rect x="98" y="14" width="90" height="30" rx="5" fill="#fff" stroke="#D4820F" stroke-width="1.5"/>
+<text x="143" y="34" font-family="JetBrains Mono" font-size="11" fill="#D4820F" font-weight="600" text-anchor="middle" >:26259</text>
+<rect x="196" y="14" width="90" height="30" rx="5" fill="#fff" stroke="#0E8F82" stroke-width="1.5"/>
+<text x="241" y="34" font-family="JetBrains Mono" font-size="11" fill="#0E8F82" font-weight="600" text-anchor="middle" >:26258</text>
+<path d="M10 52 L80 6" stroke="#D7322B" stroke-width="1.5"/>
+<path d="M143 50 V64" stroke="#D4820F" stroke-width="2" marker-end="url(#ah3)"/>
+<text x="143" y="82" font-family="Alexandria" font-size="10.120000000000001" fill="#D4820F" font-weight="600" text-anchor="middle"  direction="rtl">اتوصل</text>
+<text x="0" y="104" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">ترتيب الهوستس بيتلخبط مع كل connection</text>
+<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#D4820F"/></marker></defs>
+</svg></div>
+    </div>
+  </div>
+</section>
+
+<section class="page">
+  <h2>الكود: الـ failover والـ retries</h2>
+  <p class="lede">كل ريكوست بيعدّي على فانكشن واحدة: بتختار نود شغالة، بتشغّل الترانزاكشن كلها، وبتبدأ من
+  الأول لو حصل تعارض أو الاتصال وقع.</p>
+  <figure class="code"><figcaption><span class="mono">app/db.py</span><span>line 21</span></figcaption><table class="src"><tr><td>21</td><td>HOSTS = [<i class="s">&quot;localhost:26257&quot;</i>, <i class="s">&quot;localhost:26258&quot;</i>, <i class="s">&quot;localhost:26259&quot;</i>]</td></tr></table></figure>
+  <figure class="code"><figcaption><span class="mono">app/db.py</span><span>lines 47–53</span></figcaption><table class="src"><tr><td>47</td><td><i class="k">def</i> _dsn():</td></tr><tr class="mark"><td>48</td><td>    hosts = random.sample(HOSTS, len(HOSTS))</td></tr><tr><td>49</td><td>    <i class="k">return</i> <i class="s">f&quot;postgresql://root@{&#x27;,&#x27;.join(hosts)}/bank?sslmode=disable&quot;</i></td></tr><tr><td>50</td><td>&nbsp;</td></tr><tr><td>51</td><td>&nbsp;</td></tr><tr><td>52</td><td><i class="k">def</i> connect():</td></tr><tr><td>53</td><td>    <i class="k">return</i> psycopg.connect(_dsn(), autocommit=<i class="k">False</i>, connect_timeout=<i class="n">5</i>)</td></tr></table></figure>
+  <figure class="code"><figcaption><span class="mono">app/db.py</span><span>line 32</span></figcaption><table class="src"><tr class="mark"><td>32</td><td>RETRYABLE = (errors.SerializationFailure, psycopg.OperationalError, psycopg.InterfaceError)</td></tr></table></figure>
+  <figure class="code"><figcaption><span class="mono">app/db.py</span><span>lines 61–83</span></figcaption><table class="src"><tr><td>61</td><td><i class="k">def</i> run_with_retry(fn):</td></tr><tr class="gap"><td>⋯</td><td></td></tr><tr><td>69</td><td>    attempt = <i class="n">0</i></td></tr><tr><td>70</td><td>    <i class="k">while</i> <i class="k">True</i>:</td></tr><tr><td>71</td><td>        attempt += <i class="n">1</i></td></tr><tr><td>72</td><td>        <i class="k">try</i>:</td></tr><tr class="mark"><td>73</td><td>            <i class="k">with</i> connect() <i class="k">as</i> conn:  <i class="c"># commits on clean exit, rolls back on error</i></td></tr><tr><td>74</td><td>                node = serving_node(conn)</td></tr><tr><td>75</td><td>                result = fn(conn)</td></tr><tr><td>76</td><td>            <i class="k">return</i> result, attempt, node</td></tr><tr class="mark"><td>77</td><td>        <i class="k">except</i> RETRYABLE <i class="k">as</i> e:</td></tr><tr><td>78</td><td>            <i class="k">if</i> attempt &gt;= MAX_ATTEMPTS:</td></tr><tr><td>79</td><td>                <i class="k">raise</i></td></tr><tr><td>80</td><td>            first_line = str(e).splitlines()[<i class="n">0</i>] <i class="k">if</i> str(e) <i class="k">else</i> <i class="s">&quot;&quot;</i></td></tr><tr><td>81</td><td>            log.warning(<i class="s">&quot;retry %d after %s: %s&quot;</i>, attempt, type(e).__name__, first_line)</td></tr><tr><td>82</td><td>            <i class="c"># exponential backoff with jitter so competing retries spread out</i></td></tr><tr class="mark"><td>83</td><td>            time.sleep(min(<i class="n">0.05</i> * (<i class="n">2</i> ** attempt), <i class="n">2.0</i>) * (<i class="n">0.5</i> + random.random()))</td></tr></table></figure>
+  <ul class="notes"><li><span class="ln mono">48</span><span>بنلخبط ترتيب التلات هوستس مع كل connection جديد: psycopg بياخد أول واحد شغال، فالنود الواقعة بتتعدّى والاتصالات بتتوزع بالتساوي.</span></li><li><span class="ln mono">32</span><span>إيه اللي يستاهل نعيد عشانه: 40001 (تعارض serialization)، وأخطاء الاتصال لما نود تموت.</span></li><li><span class="ln mono">73</span><span>المحاولة الواحدة = connection جديد وترانزاكشن كاملة، وبتعمل commit لما البلوك يخلص.</span></li><li><span class="ln mono">74</span><span>بنقرا مين النود اللي نفذت، على نفس الـ connection: ده الـ header اللي اسمه X-Serving-Node.</span></li><li><span class="ln mono">77–83</span><span>لو الخطأ ينفع نعيد عشانه: نستنى (50ms وبتتضاعف لحد 2s بعشوائية) ونعيد كله، لحد 10 مرات. أي خطأ تاني بيروح للكلاينت على طول.</span></li></ul>
+</section>
+
+<section class="page">
+  <h2>الكود: تحويل بيحصل مرة واحدة بس</h2>
+  <p class="lede">الـ idempotency key بيتشيك قبل أي حاجة، والداتابيز نفسها بتفرضه تاني، فالريكوست المتعاد
+  عمره ما يحرّك الفلوس مرتين.</p>
+  <div class="two code-two">
+    <figure class="code"><figcaption><span class="mono">app/main.py</span><span>lines 121–122</span></figcaption><table class="src"><tr class="mark"><td>121</td><td>    <i class="k">if</i> <i class="k">not</i> idempotency_key:</td></tr><tr><td>122</td><td>        <i class="k">raise</i> HTTPException(<i class="n">400</i>, <i class="s">&quot;Idempotency-Key header is required&quot;</i>)</td></tr></table></figure>
+    <figure class="code"><figcaption><span class="mono">schema.sql</span><span>line 25</span></figcaption><table class="src"><tr class="mark"><td>25</td><td>    idempotency_key  <i class="k">TEXT</i> <i class="k">NOT</i> <i class="k">NULL</i> <i class="k">UNIQUE</i>,</td></tr></table></figure>
+  </div>
+  <figure class="code"><figcaption><span class="mono">app/db.py</span><span>lines 119–172</span></figcaption><table class="src"><tr><td>119</td><td><i class="k">def</i> transfer_money(conn, from_id, to_id, amount, idem_key):</td></tr><tr class="gap"><td>⋯</td><td></td></tr><tr><td>132</td><td>    <i class="c"># 1. Already applied? Return it (before any balance check, so a resend</i></td></tr><tr><td>133</td><td>    <i class="c">#    of a past transfer never fails with &quot;insufficient funds&quot;).</i></td></tr><tr class="mark"><td>134</td><td>    done = _existing_transfer(conn, idem_key, from_id, to_id, amount)</td></tr><tr><td>135</td><td>    <i class="k">if</i> done:</td></tr><tr><td>136</td><td>        <i class="k">return</i> done</td></tr><tr><td>137</td><td>&nbsp;</td></tr><tr><td>138</td><td>    <i class="c"># 2. Lock both accounts in a fixed (id) order to avoid deadlocks.</i></td></tr><tr><td>139</td><td>    lo, hi = sorted([str(from_id), str(to_id)])</td></tr><tr><td>140</td><td>    rows = conn.execute(</td></tr><tr class="mark"><td>141</td><td>        <i class="s">&quot;SELECT id, balance FROM accounts WHERE id IN (%s, %s) ORDER BY id FOR UPDATE&quot;</i>,</td></tr><tr><td>142</td><td>        (lo, hi),</td></tr><tr><td>143</td><td>    ).fetchall()</td></tr><tr><td>144</td><td>    balances = {str(r[<i class="n">0</i>]): r[<i class="n">1</i>] <i class="k">for</i> r <i class="k">in</i> rows}</td></tr><tr class="gap"><td>⋯</td><td></td></tr><tr><td>148</td><td>    <i class="k">if</i> balances[str(from_id)] &lt; amount:</td></tr><tr><td>149</td><td>        <i class="k">raise</i> InsufficientFunds(<i class="s">&quot;insufficient funds&quot;</i>)</td></tr><tr><td>150</td><td>&nbsp;</td></tr><tr><td>151</td><td>    <i class="c"># 3. Record the transfer. If a concurrent request with the same key</i></td></tr><tr><td>152</td><td>    <i class="c">#    committed first, this is a no-op and no money moves.</i></td></tr><tr><td>153</td><td>    row = conn.execute(</td></tr><tr><td>154</td><td>        &quot;&quot;&quot;</td></tr><tr><td>155</td><td>        INSERT INTO transfers (idempotency_key, from_account, to_account, amount)</td></tr><tr><td>156</td><td>        VALUES (%s, %s, %s, %s)</td></tr><tr class="mark"><td>157</td><td>        ON CONFLICT (idempotency_key) DO NOTHING</td></tr><tr><td>158</td><td>        RETURNING id</td></tr><tr><td>159</td><td>        &quot;&quot;&quot;,</td></tr><tr><td>160</td><td>        (idem_key, str(from_id), str(to_id), amount),</td></tr><tr><td>161</td><td>    ).fetchone()</td></tr><tr class="mark"><td>162</td><td>    <i class="k">if</i> row <i class="k">is</i> <i class="k">None</i>:</td></tr><tr><td>163</td><td>        <i class="k">return</i> _existing_transfer(conn, idem_key, from_id, to_id, amount)</td></tr><tr><td>164</td><td>&nbsp;</td></tr><tr><td>165</td><td>    <i class="c"># 4. Move the money.</i></td></tr><tr><td>166</td><td>    conn.execute(</td></tr><tr class="mark"><td>167</td><td>        <i class="s">&quot;UPDATE accounts SET balance = balance - %s WHERE id = %s&quot;</i>, (amount, str(from_id))</td></tr><tr><td>168</td><td>    )</td></tr><tr><td>169</td><td>    conn.execute(</td></tr><tr><td>170</td><td>        <i class="s">&quot;UPDATE accounts SET balance = balance + %s WHERE id = %s&quot;</i>, (amount, str(to_id))</td></tr><tr><td>171</td><td>    )</td></tr><tr><td>172</td><td>    <i class="k">return</i> {<i class="s">&quot;id&quot;</i>: str(row[<i class="n">0</i>]), <i class="s">&quot;duplicated&quot;</i>: <i class="k">False</i>}</td></tr></table></figure>
+  <ul class="notes"><li><span class="ln mono">main.py 121</span><span>مفيش كي يبقى مفيش تحويل: الـ API بيرفضه بـ 400، فأي تحويل آمن إنه يتبعت تاني.</span></li><li><span class="ln mono">134</span><span>خطوة 1: الكي متسجل قبل كده؟ رجّع التحويل ده (409 لو البيانات مختلفة، سطر 115).</span></li><li><span class="ln mono">141</span><span>خطوة 2: اقفل الحسابين بترتيب الـ id، عشان تحويلين بين نفس الحسابين ما يعملوش deadlock.</span></li><li><span class="ln mono">157</span><span>خطوة 3: سجّله. سطر 25 في schema.sql بيخلّي الكي UNIQUE، فالنسخة اللي بتسابقه مش بتتسجل (سطر 162) ومفيش فلوس بتتحرك.</span></li><li><span class="ln mono">167</span><span>خطوة 4: حرّك الفلوس. الأربع خطوات ترانزاكشن واحدة: يا كله يا مفيش.</span></li></ul>
+</section>
+
+<section class="page">
+  <h2>قفلنا نود في نص الشغل</h2>
+  <p class="lede">4 كلاينتس بيبعتوا تحويلات من غير وقفة. عند الثانية 4 قفلنا نود 1 من غير إنذار، وبعدها
+  شغلناها تاني ورجعت للكلاستر.</p>
+  <div dir="ltr"><svg viewBox="0 0 660 400" class="timeline" role="img" aria-label="Requests per half second by serving node; node 1 killed at 4 s">
+<rect x="130.0" y="40" width="397.6424999999999" height="306" fill="#D7322B" opacity="0.06"/>
+<line x1="44" y1="346.0" x2="646" y2="346.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="350.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >0</text>
+<line x1="44" y1="295.0" x2="646" y2="295.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="299.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >5</text>
+<line x1="44" y1="244.0" x2="646" y2="244.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="248.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >10</text>
+<line x1="44" y1="193.0" x2="646" y2="193.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="197.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >15</text>
+<line x1="44" y1="142.0" x2="646" y2="142.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="146.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >20</text>
+<line x1="44" y1="91.0" x2="646" y2="91.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="95.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >25</text>
+<line x1="44" y1="40.0" x2="646" y2="40.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="44.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >30</text>
+<rect x="45.0" y="295.0" width="8.385" height="51.0" fill="#2B59D9"/>
+<rect x="45.0" y="223.6" width="8.385" height="71.4" fill="#0E8F82"/>
+<rect x="45.0" y="101.19999999999999" width="8.385" height="122.4" fill="#D4820F"/>
+<rect x="55.75" y="305.2" width="8.385" height="40.80000000000001" fill="#2B59D9"/>
+<rect x="55.75" y="193.0" width="8.385" height="112.19999999999999" fill="#0E8F82"/>
+<rect x="55.75" y="121.60000000000002" width="8.385" height="71.39999999999998" fill="#D4820F"/>
+<rect x="66.5" y="264.4" width="8.385" height="81.60000000000002" fill="#2B59D9"/>
+<rect x="66.5" y="182.8" width="8.385" height="81.59999999999997" fill="#0E8F82"/>
+<rect x="66.5" y="101.19999999999999" width="8.385" height="81.60000000000002" fill="#D4820F"/>
+<rect x="77.25" y="295.0" width="8.385" height="51.0" fill="#2B59D9"/>
+<rect x="77.25" y="213.4" width="8.385" height="81.6" fill="#0E8F82"/>
+<rect x="77.25" y="121.60000000000002" width="8.385" height="91.79999999999998" fill="#D4820F"/>
+<rect x="88.0" y="264.4" width="8.385" height="81.60000000000002" fill="#2B59D9"/>
+<rect x="88.0" y="152.20000000000002" width="8.385" height="112.19999999999996" fill="#0E8F82"/>
+<rect x="88.0" y="121.60000000000002" width="8.385" height="30.599999999999994" fill="#D4820F"/>
+<rect x="98.75" y="254.2" width="8.385" height="91.80000000000001" fill="#2B59D9"/>
+<rect x="98.75" y="182.8" width="8.385" height="71.39999999999998" fill="#0E8F82"/>
+<rect x="98.75" y="121.60000000000002" width="8.385" height="61.19999999999999" fill="#D4820F"/>
+<rect x="109.5" y="254.2" width="8.385" height="91.80000000000001" fill="#2B59D9"/>
+<rect x="109.5" y="223.6" width="8.385" height="30.599999999999994" fill="#0E8F82"/>
+<rect x="109.5" y="111.39999999999998" width="8.385" height="112.20000000000002" fill="#D4820F"/>
+<rect x="120.25" y="233.8" width="8.385" height="112.19999999999999" fill="#2B59D9"/>
+<rect x="120.25" y="162.4" width="8.385" height="71.4" fill="#0E8F82"/>
+<rect x="120.25" y="111.39999999999998" width="8.385" height="51.00000000000003" fill="#D4820F"/>
+<rect x="131.0" y="295.0" width="8.385" height="51.0" fill="#0E8F82"/>
+<rect x="131.0" y="233.8" width="8.385" height="61.19999999999999" fill="#D4820F"/>
+<rect x="270.75" y="274.6" width="8.385" height="71.39999999999998" fill="#0E8F82"/>
+<rect x="270.75" y="182.8" width="8.385" height="91.80000000000001" fill="#D4820F"/>
+<rect x="281.5" y="223.6" width="8.385" height="122.4" fill="#0E8F82"/>
+<rect x="281.5" y="80.80000000000001" width="8.385" height="142.79999999999998" fill="#D4820F"/>
+<rect x="292.25" y="244.0" width="8.385" height="102.0" fill="#0E8F82"/>
+<rect x="292.25" y="111.39999999999998" width="8.385" height="132.60000000000002" fill="#D4820F"/>
+<rect x="303.0" y="193.0" width="8.385" height="153.0" fill="#0E8F82"/>
+<rect x="303.0" y="101.19999999999999" width="8.385" height="91.80000000000001" fill="#D4820F"/>
+<rect x="313.75" y="213.4" width="8.385" height="132.6" fill="#0E8F82"/>
+<rect x="313.75" y="101.19999999999999" width="8.385" height="112.20000000000002" fill="#D4820F"/>
+<rect x="324.5" y="254.2" width="8.385" height="91.80000000000001" fill="#0E8F82"/>
+<rect x="324.5" y="111.39999999999998" width="8.385" height="142.8" fill="#D4820F"/>
+<rect x="335.25" y="223.6" width="8.385" height="122.4" fill="#0E8F82"/>
+<rect x="335.25" y="91.0" width="8.385" height="132.6" fill="#D4820F"/>
+<rect x="346.0" y="335.8" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="346.0" y="325.6" width="8.385" height="10.199999999999989" fill="#D4820F"/>
+<rect x="539.5" y="335.8" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="550.25" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="550.25" y="325.6" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="561.0" y="315.4" width="8.385" height="30.600000000000023" fill="#0E8F82"/>
+<rect x="561.0" y="305.2" width="8.385" height="10.199999999999989" fill="#D4820F"/>
+<rect x="571.75" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="571.75" y="325.6" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="571.75" y="305.2" width="8.385" height="20.400000000000034" fill="#D4820F"/>
+<rect x="582.5" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="582.5" y="315.4" width="8.385" height="20.400000000000034" fill="#0E8F82"/>
+<rect x="593.25" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="593.25" y="325.6" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="593.25" y="305.2" width="8.385" height="20.400000000000034" fill="#D4820F"/>
+<rect x="604.0" y="325.6" width="8.385" height="20.399999999999977" fill="#2B59D9"/>
+<rect x="604.0" y="315.4" width="8.385" height="10.200000000000045" fill="#0E8F82"/>
+<rect x="614.75" y="315.4" width="8.385" height="30.600000000000023" fill="#2B59D9"/>
+<rect x="614.75" y="305.2" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="625.5" y="325.6" width="8.385" height="20.399999999999977" fill="#2B59D9"/>
+<rect x="625.5" y="315.4" width="8.385" height="10.200000000000045" fill="#0E8F82"/>
+<rect x="636.25" y="335.8" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="636.25" y="325.6" width="8.385" height="10.199999999999989" fill="#D4820F"/>
+<line x1="130.0" y1="22" x2="130.0" y2="346" stroke="#D7322B" stroke-width="2"/>
+<text x="136.0" y="32" font-family="Alexandria" font-size="10.120000000000001" fill="#D7322B" font-weight="700" text-anchor="end"  direction="rtl">قفلنا نود 1 (SIGKILL)</text>
+<text x="201.1865" y="156.28" font-family="Alexandria" font-size="11.96" fill="#111418" font-weight="800" text-anchor="middle"  direction="rtl">وقفة 7 ثواني</text>
+<text x="201.1865" y="173.28" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">الليدرشيب بتتنقل</text>
+<text x="201.1865" y="187.28" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">لنود 2 و 3،</text>
+<text x="201.1865" y="201.28" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">ومفيش ريكوست فشل</text>
+<text x="436.55774999999994" y="254.2" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">الكلاينتس وقفوا،</text>
+<text x="436.55774999999994" y="268.2" font-family="Alexandria" font-size="9.66" fill="#5A6370" font-weight="400" text-anchor="middle"  direction="rtl">ونود 1 بتقوم تاني</text>
+<line x1="527.6424999999999" y1="22" x2="527.6424999999999" y2="346" stroke="#2B59D9" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="521.6424999999999" y="32" font-family="Alexandria" font-size="10.120000000000001" fill="#2B59D9" font-weight="700" text-anchor="start"  direction="rtl">نود 1 رجعت</text>
+<text x="44.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >0s</text>
+<text x="130.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >4s</text>
+<text x="216.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >8s</text>
+<text x="302.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >12s</text>
+<text x="388.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >16s</text>
+<text x="474.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >20s</text>
+<text x="560.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >24s</text>
+<text x="646.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >28s</text>
+<text x="44" y="388" font-family="Alexandria" font-size="10.120000000000001" fill="#5A6370" font-weight="400" text-anchor="end"  direction="rtl">الريكوستات اللي خلصت كل نص ثانية، ملوّنة بالنود اللي نفذتها</text>
+<defs><marker id="tl" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10z" fill="#111418"/></marker><marker id="tr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#111418"/></marker></defs>
+</svg></div>
+  <table>
+    <thead><tr><th>المرحلة</th><th>الريكوستات</th><th>نجحوا</th><th>اتخدموا من نود 1 · 2 · 3</th></tr></thead>
+    <tbody><tr><td>كله شغال</td><td class='num'>183</td><td class='num'>183</td><td class='num' dir='ltr'>59 · 62 · 62</td></tr><tr><td>نود 1 واقعة</td><td class='num'>173</td><td class='num'>173</td><td class='num' dir='ltr'>0 · 84 · 89</td></tr><tr><td>نود 1 رجعت</td><td class='num'>30</td><td class='num'>30</td><td class='num' dir='ltr'>11 · 13 · 6</td></tr></tbody>
+  </table>
+  <p class="note"><b>اتعلمنا إيه.</b> أول مرة قفلنا نود بعد ما عملنا الكلاستر بثواني، 4 ريكوستات هنّجوا:
+  11 من 75 رينج لسه ما كانش ليهم 3 نسخ. التلات نسخ بيحموك بس لما يكونوا موجودين فعلاً، فالديمو دلوقتي
+  بيستنى لحد ما كل حاجة تتنسخ الأول.</p>
+</section>
+
+<section class="page">
+  <h2>الضغط بيوصل لكل النودز</h2>
+  <p class="lede">200 تحويل من 8 كلاينتس في نفس الوقت. واحد من كل 5 بيعيد ريكوست قديم بنفس الكي،
+  زي ما الكلاينت بيعمل بعد timeout.</p>
+  <div class="two charts">
+    <div><h3>ريكوستات نفذتها كل نود</h3><div dir="ltr"><svg viewBox="0 0 300 100" role="img">
+<text x="0" y="20" font-family="Alexandria" font-size="10.120000000000001" fill="#2B59D9" font-weight="700" text-anchor="end"  direction="rtl">نود 1</text>
+<rect x="60" y="8" width="169.17808219178082" height="16" rx="3" fill="#2B59D9"/>
+<text x="235.17808219178082" y="20" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >65</text>
+<text x="0" y="50" font-family="Alexandria" font-size="10.120000000000001" fill="#0E8F82" font-weight="700" text-anchor="end"  direction="rtl">نود 2</text>
+<rect x="60" y="38" width="161.36986301369862" height="16" rx="3" fill="#0E8F82"/>
+<text x="227.36986301369862" y="50" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >62</text>
+<text x="0" y="80" font-family="Alexandria" font-size="10.120000000000001" fill="#D4820F" font-weight="700" text-anchor="end"  direction="rtl">نود 3</text>
+<rect x="60" y="68" width="190.0" height="16" rx="3" fill="#D4820F"/>
+<text x="256.0" y="80" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >73</text>
+</svg></div></div>
+    <div><h3>رينجات كل نود ليدر ليها</h3><div dir="ltr"><svg viewBox="0 0 300 100" role="img">
+<text x="0" y="20" font-family="Alexandria" font-size="10.120000000000001" fill="#2B59D9" font-weight="700" text-anchor="end"  direction="rtl">نود 1</text>
+<rect x="60" y="8" width="190.0" height="16" rx="3" fill="#2B59D9"/>
+<text x="256.0" y="20" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >6</text>
+<text x="0" y="50" font-family="Alexandria" font-size="10.120000000000001" fill="#0E8F82" font-weight="700" text-anchor="end"  direction="rtl">نود 2</text>
+<rect x="60" y="38" width="158.33333333333334" height="16" rx="3" fill="#0E8F82"/>
+<text x="224.33333333333334" y="50" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >5</text>
+<text x="0" y="80" font-family="Alexandria" font-size="10.120000000000001" fill="#D4820F" font-weight="700" text-anchor="end"  direction="rtl">نود 3</text>
+<rect x="60" y="68" width="31.666666666666668" height="16" rx="3" fill="#D4820F"/>
+<text x="97.66666666666667" y="80" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >1</text>
+</svg></div></div>
+  </div>
+  <div class="facts small">
+    <div class="fact"><b>37</b><span>إعادة إرسال، كلها رجّعت الأصل</span></div>
+    <div class="fact"><b>11</b><span>retry بسبب تعارض</span></div>
+    <div class="fact"><b><span class="mono" dir="ltr">45.4/s</span></b><span>throughput، و p50 79ms</span></div>
+    <div class="fact"><b>مظبوط</b><span>إجمالي الفلوس قبل = بعد</span></div>
+  </div>
+  <h3>inserts كتير في نفس اللحظة</h3>
+  <table>
+    <tbody>
+      <tr><td>12 thread بيعملوا حسابات</td><td class="num">180/180 اتعملوا</td></tr>
+      <tr><td>الكل بيسحب من حساب واحد</td><td class="num">180/180 نجحوا، 11 retry</td></tr>
+      <tr><td>كل الـ inserts اتبعتت تاني بنفس الكيز</td><td class="num">180/180 رجّعوا الأصل، والحسابات فضلت 190</td></tr>
+    </tbody>
+  </table>
+  <h3>شغّله بنفسك</h3>
+  <pre class="mono" dir="ltr">bash scripts/start_cluster.sh && bash scripts/init_db.sh
+uvicorn app.main:app --port 8000
+cd scripts && python load_test.py && python concurrent_insert_test.py && python failover_demo.py</pre>
+  <p class="small-print">القياسات على لابتوب واحد شغال عليه التلات نودز والـ API والكلاينتس
+  (CockroachDB v23.1.28، insecure mode). الأوتبوت الخام: <span class="mono" dir="ltr">results/</span>. التقرير الكامل: <span class="mono" dir="ltr">docs/report.pdf</span>.</p>
+</section>
+
+</body></html>

@@ -3,7 +3,7 @@
 
 Every chart is drawn from the saved test output, so rerunning the tests and
 this script keeps the document honest.
-    python3 docs/guide/build.py && node docs/guide/print.mjs
+    python3 docs/guide/build.py && node docs/guide/print.mjs && node docs/guide/print.mjs --ar
 """
 import csv
 import re
@@ -61,8 +61,64 @@ def esc(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;")
 
 
+LANG = "en"
+
+AR = {
+    "Raft keeps the 3 copies in step: a write commits once 2 of 3 nodes have it":
+        "Raft بيخلّي التلات نسخ زي بعض: الكتابة بتتعمل commit لما 2 من 3 نودز يوافقوا",
+    "Client": "الكلاينت", "Any node": "أي نود",
+    "retry loop": "لوب الـ retry", "first live host": "أول هوست شغال", "in shuffled order": "بترتيب عشوائي",
+    "2 of 3 agree = commit": "2 من 3 وافقوا = commit",
+    "201 Created  ·  X-Serving-Node: 3  ·  same id if the key was seen before":
+        "201 Created  ·  X-Serving-Node: 3  ·  نفس الـ id لو الكي اتبعت قبل كده",
+    "accounts / transfers / both indexes: random UUID keys, split into 3 slices, scattered":
+        "accounts و transfers والاندكسين: مفاتيح UUID عشوائية، متقسمة 3 حتت ومتوزعة على النودز",
+    "attempt 1": "محاولة 1", "attempt 2": "محاولة 2", "40001: conflict": "40001: تعارض",
+    "wait": "استنى", "commit": "commit",
+    "backoff doubles from 50 ms, max 2 s, jittered; up to 10 tries":
+        "الانتظار بيتضاعف من 50ms لحد 2s بعشوائية، لحد 10 محاولات",
+    "commit on node 1": "commit على نود 1", "reply lost": "الرد ضاع",
+    "retry on node 3": "retry على نود 3", "key found → same id": "لقى الكي ← نفس الـ id",
+    "money moves once, even when the client cannot know": "الفلوس بتتحرك مرة واحدة، حتى لو الكلاينت مش عارف",
+    "connected": "اتوصل", "host order reshuffled on every connection": "ترتيب الهوستس بيتلخبط مع كل connection",
+    "node 1 killed (SIGKILL)": "قفلنا نود 1 (SIGKILL)",
+    "leases move to": "الليدرشيب بتتنقل", "nodes 2 and 3;": "لنود 2 و 3،", "no request fails": "ومفيش ريكوست فشل",
+    "clients stop,": "الكلاينتس وقفوا،", "node 1 restarts": "ونود 1 بتقوم تاني", "node 1 back": "نود 1 رجعت",
+    "requests completed per 0.5 s, coloured by the node that ran them":
+        "الريكوستات اللي خلصت كل نص ثانية، ملوّنة بالنود اللي نفذتها",
+}
+AR_RE = [
+    (r"^node (\d)$", r"نود \1"),
+    (r"^leads (\d+) of (\d+) ranges$", r"ليدر لـ \1 من \2 رينج"),
+    (r"^range (\d)  ·  lease on node (\d)$", r"رينج \1  ·  الليدر نود \2"),
+    (r"^(\d+) s pause$", r"وقفة \1 ثواني"),
+    (r"^node (\d)  replica$", r"نسخة نود \1"),
+]
+
+
+def t(s):
+    if LANG != "ar":
+        return s
+    if s in AR:
+        return AR[s]
+    for pat, rep in AR_RE:
+        if re.match(pat, s):
+            return re.sub(pat, rep, s)
+    return s
+
+
+def is_ar(s):
+    return any("\u0600" <= ch <= "\u06FF" for ch in s)
+
+
 def text(x, y, s, size=11, fill=INK, weight=400, anchor="start", mono=False, extra=""):
+    s = t(str(s))
     fam = "JetBrains Mono" if mono else "Schibsted Grotesk"
+    if is_ar(s):
+        fam = "Alexandria"
+        anchor = {"start": "end", "end": "start"}.get(anchor, anchor)
+        extra += ' direction="rtl"'
+        size = size * 0.92
     return (f'<text x="{x}" y="{y}" font-family="{fam}" font-size="{size}" fill="{fill}" '
             f'font-weight="{weight}" text-anchor="{anchor}" {extra}>{esc(s)}</text>')
 
@@ -447,45 +503,48 @@ s_tr_end = line_of(SQL, ");", s_tr)
 s_split = line_of(SQL, "ALTER TABLE accounts SPLIT AT")
 s_scatter = line_of(SQL, "ALTER TABLE transfers SCATTER")
 
-notes_0 = notes([
-    (f"{L_dsn0 + 1}", "Shuffle the three hosts for every new connection: psycopg takes the first live one, so a dead node is skipped and connections spread evenly."),
-    (f"{L_retryable}", "What counts as “try again”: 40001 serialization failures, and connection errors from a node that died."),
-    (f"{L_with}", "One attempt = one fresh connection and one whole transaction; it commits when the block ends."),
-    (f"{L_node}", "Read which node ran it, on the same connection: this is the X-Serving-Node header."),
-    (f"{L_except}–{L_sleep}", "On a retryable error, wait (50 ms doubling, capped at 2 s, jittered) and run it all again, up to 10 times. Any other error goes straight to the client."),
-  ])
-notes_1 = notes([
-    (f"main.py {m_req}", "No key, no transfer: the API refuses it with 400, so every transfer is safe to resend."),
-    (f"{L_seen}", "Step 1: key already recorded? Return that transfer (409 if the payload differs, line " + str(L_conflict) + ")."),
-    (f"{L_lock}", "Step 2: lock both accounts in id order, so two transfers between the same pair cannot deadlock."),
-    (f"{L_ins}", "Step 3: record it. schema.sql line " + str(s_key) + " makes the key UNIQUE; a racing duplicate inserts nothing (line " + str(L_race) + ") and moves no money."),
-    (f"{L_move}", "Step 4: move the money. All four steps are one transaction: all or nothing."),
-  ])
+def code_pages_en():
+    notes_0 = notes([
+        (f"{L_dsn0 + 1}", "Shuffle the three hosts for every new connection: psycopg takes the first live one, so a dead node is skipped and connections spread evenly."),
+        (f"{L_retryable}", "What counts as “try again”: 40001 serialization failures, and connection errors from a node that died."),
+        (f"{L_with}", "One attempt = one fresh connection and one whole transaction; it commits when the block ends."),
+        (f"{L_node}", "Read which node ran it, on the same connection: this is the X-Serving-Node header."),
+        (f"{L_except}–{L_sleep}", "On a retryable error, wait (50 ms doubling, capped at 2 s, jittered) and run it all again, up to 10 times. Any other error goes straight to the client."),
+      ])
+    notes_1 = notes([
+        (f"main.py {m_req}", "No key, no transfer: the API refuses it with 400, so every transfer is safe to resend."),
+        (f"{L_seen}", "Step 1: key already recorded? Return that transfer (409 if the payload differs, line " + str(L_conflict) + ")."),
+        (f"{L_lock}", "Step 2: lock both accounts in id order, so two transfers between the same pair cannot deadlock."),
+        (f"{L_ins}", "Step 3: record it. schema.sql line " + str(s_key) + " makes the key UNIQUE; a racing duplicate inserts nothing (line " + str(L_race) + ") and moves no money."),
+        (f"{L_move}", "Step 4: move the money. All four steps are one transaction: all or nothing."),
+      ])
 
-code_page_1 = f"""
-<section class="page">
-  <h2>The code: failover and retries</h2>
-  <p class="lede">Every request runs through one function. It picks a live node, runs the whole transaction,
-  and starts over on a conflict or a dead connection.</p>
-  {snippet(DB, L_hosts, L_hosts)}
-  {snippet(DB, L_dsn0, L_conn1, mark={L_dsn0 + 1})}
-  {snippet(DB, L_retryable, L_retryable, mark={L_retryable})}
-  {snippet(DB, r0, r1, skip=rskip, mark={L_with, L_except, L_sleep})}
-  {notes_0}
-</section>
+    code_page_1 = f"""
+    <section class="page">
+      <h2>The code: failover and retries</h2>
+      <p class="lede">Every request runs through one function. It picks a live node, runs the whole transaction,
+      and starts over on a conflict or a dead connection.</p>
+      {snippet(DB, L_hosts, L_hosts)}
+      {snippet(DB, L_dsn0, L_conn1, mark={L_dsn0 + 1})}
+      {snippet(DB, L_retryable, L_retryable, mark={L_retryable})}
+      {snippet(DB, r0, r1, skip=rskip, mark={L_with, L_except, L_sleep})}
+      {notes_0}
+    </section>
 
-<section class="page">
-  <h2>The code: a transfer that happens once</h2>
-  <p class="lede">The idempotency key is checked before anything else and enforced again by the database, so
-  a resent request can never move money twice.</p>
-  <div class="two code-two">
-    {snippet(MAIN, m_req, m_req + 1, mark={m_req})}
-    {snippet(SQL, s_key, s_key, mark={s_key})}
-  </div>
-  {snippet(DB, t0, t1, skip=tskip, mark={L_seen, L_lock, L_ins, L_race, L_move})}
-  {notes_1}
-</section>
-"""
+    <section class="page">
+      <h2>The code: a transfer that happens once</h2>
+      <p class="lede">The idempotency key is checked before anything else and enforced again by the database, so
+      a resent request can never move money twice.</p>
+      <div class="two code-two">
+        {snippet(MAIN, m_req, m_req + 1, mark={m_req})}
+        {snippet(SQL, s_key, s_key, mark={s_key})}
+      </div>
+      {snippet(DB, t0, t1, skip=tskip, mark={L_seen, L_lock, L_ins, L_race, L_move})}
+      {notes_1}
+    </section>
+    """
+    return code_page_1
+
 
 # ---------------------------------------------------------------- page
 def fact(num, label):
@@ -496,148 +555,158 @@ css_fonts = """
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin.woff2) format("woff2");font-weight:400 900;}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-ext.woff2) format("woff2");font-weight:400 900;unicode-range:U+0100-02BA,U+1E00-1EFF;}
 @font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono-latin.woff2) format("woff2");font-weight:400 700;}
+@font-face{font-family:"Alexandria";src:url(fonts/alexandria-arabic.woff2) format("woff2");font-weight:400 900;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFC,U+200C-200E;}
+@font-face{font-family:"Alexandria";src:url(fonts/alexandria-latin.woff2) format("woff2");font-weight:400 900;unicode-range:U+0000-00FF,U+2000-206F,U+2190-21FF;}
 """
 
-html = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<title>Distributed Bank on CockroachDB: how it works</title>
-<link rel="stylesheet" href="guide.css">
-<style>{css_fonts}</style>
-</head><body>
+def page_en():
+    return f"""<!DOCTYPE html>
+    <html lang="en"><head><meta charset="utf-8">
+    <title>Distributed Bank on CockroachDB: how it works</title>
+    <link rel="stylesheet" href="guide.css">
+    <style>{css_fonts}</style>
+    </head><body>
 
-<section class="page cover">
-  <header class="mast">
-    <span>Distributed Database Systems · Fall 2026 · Alexandria University, FCDS</span>
-    <span class="mono">github.com/MustafaAFarag/distdb-bank</span>
-  </header>
-  <h1>A bank that keeps<br>its books straight<br>while nodes die.</h1>
-  <p class="lede">A money-transfer API on a 3-node CockroachDB cluster. It retries conflicts, never applies the
-  same transfer twice, and keeps serving when a node is killed mid-run.</p>
-  {cluster_svg()}
-  <p class="caption">Each node holds a copy of every range of the bank data. A filled tile is a range that node
-  leads: it serves that range's reads and coordinates its writes. All three nodes lead some.</p>
-  <div class="facts">
-    {fact(f"{load_ok}/{load_total}", "transfers OK under load")}
-    {fact(f"{fo_ok}/{fo_total}", "OK while a node was killed")}
-    {fact("0", "transfers applied twice")}
-    {fact("exact", "money total, every run")}
-  </div>
-  <footer class="team">
-    <div class="team-h"><b>Team</b></div>
-    <div>Mohamed Samir Abdallah <span class="mono">23011475</span></div>
-    <div>Abdelrahman Ibrahim Desouky <span class="mono">23011100</span></div>
-    <div>Mustafa Ashraf Saad <span class="mono">23012069</span></div>
-    <div>Yousef Sherif Mohamed Samir <span class="mono">23011187</span></div>
-    <div>Amr Sherif Soliman <span class="mono">23011396</span></div>
-    <div>Mohaymen Hany Mohamed <span class="mono">23011572</span></div>
-  </footer>
-</section>
+    <section class="page cover">
+      <header class="mast">
+        <span>Distributed Database Systems · Fall 2026 · Alexandria University, FCDS</span>
+        <span class="mono">github.com/MustafaAFarag/distdb-bank</span>
+      </header>
+      <h1>A bank that keeps<br>its books straight<br>while nodes die.</h1>
+      <p class="lede">A money-transfer API on a 3-node CockroachDB cluster. It retries conflicts, never applies the
+      same transfer twice, and keeps serving when a node is killed mid-run.</p>
+      {cluster_svg()}
+      <p class="caption">Each node holds a copy of every range of the bank data. A filled tile is a range that node
+      leads: it serves that range's reads and coordinates its writes. All three nodes lead some.</p>
+      <div class="facts">
+        {fact(f"{load_ok}/{load_total}", "transfers OK under load")}
+        {fact(f"{fo_ok}/{fo_total}", "OK while a node was killed")}
+        {fact("0", "transfers applied twice")}
+        {fact("exact", "money total, every run")}
+      </div>
+      <footer class="team">
+        <div class="team-h"><b>Team</b></div>
+        <div>Mohamed Samir Abdallah <span class="mono">23011475</span></div>
+        <div>Abdelrahman Ibrahim Desouky <span class="mono">23011100</span></div>
+        <div>Mustafa Ashraf Saad <span class="mono">23012069</span></div>
+        <div>Yousef Sherif Mohamed Samir <span class="mono">23011187</span></div>
+        <div>Amr Sherif Soliman <span class="mono">23011396</span></div>
+        <div>Mohaymen Hany Mohamed <span class="mono">23011572</span></div>
+      </footer>
+    </section>
 
-<section class="page">
-  <h2>One transfer, end to end</h2>
-  <p class="lede">The client sends a key with every transfer. Any node can take the request; the nodes that hold the
-  data agree on the write before anyone is told it worked.</p>
-  {path_svg()}
-  <div class="steps">
-    <h3>Inside the transaction</h3>
-    <ol>
-      <li><b>Seen this key?</b> Return the recorded transfer. No money moves.</li>
-      <li><b>Lock both accounts</b> in id order, check they exist and the balance covers it.</li>
-      <li><b>Record the transfer.</b> The key column is <span class="mono">UNIQUE</span>: a racing duplicate inserts nothing.</li>
-      <li><b>Move the money</b>, then commit through Raft.</li>
-    </ol>
-  </div>
-  <h3>Why the schema fits a cluster</h3>
-  {keyspace_svg()}
-  <div class="two">
-    <p><b>Random UUID keys.</b> Sequential ids would send every insert to the last range, so one node would
-    take every write.</p>
-    <p><b>Pre-split and scatter.</b> A new table is one range with one leader. Before the split, node 1 led
-    all 4 bank ranges; after it, all three nodes lead.</p>
-  </div>
-</section>
+    <section class="page">
+      <h2>One transfer, end to end</h2>
+      <p class="lede">The client sends a key with every transfer. Any node can take the request; the nodes that hold the
+      data agree on the write before anyone is told it worked.</p>
+      {path_svg()}
+      <div class="steps">
+        <h3>Inside the transaction</h3>
+        <ol>
+          <li><b>Seen this key?</b> Return the recorded transfer. No money moves.</li>
+          <li><b>Lock both accounts</b> in id order, check they exist and the balance covers it.</li>
+          <li><b>Record the transfer.</b> The key column is <span class="mono">UNIQUE</span>: a racing duplicate inserts nothing.</li>
+          <li><b>Move the money</b>, then commit through Raft.</li>
+        </ol>
+      </div>
+      <h3>Why the schema fits a cluster</h3>
+      {keyspace_svg()}
+      <div class="two">
+        <p><b>Random UUID keys.</b> Sequential ids would send every insert to the last range, so one node would
+        take every write.</p>
+        <p><b>Pre-split and scatter.</b> A new table is one range with one leader. Before the split, node 1 led
+        all 4 bank ranges; after it, all three nodes lead.</p>
+      </div>
+    </section>
 
-<section class="page">
-  <h2>Three ways a transfer can fail</h2>
-  <p class="lede">Each failure has one answer in <span class="mono">app/db.py</span>, and the answers work
-  together: retries are safe only because every write is idempotent.</p>
-  <div class="fail">
-    <div class="fail-row">
-      <div class="fail-text"><h3>Two transfers collide</h3>
-      <p>CockroachDB is serializable: one of them is aborted with <span class="mono">40001</span>.
-      The app reruns the whole transaction after a short, growing pause.</p>
-      <p class="proof">180 transfers out of one account at once: {c2[0]}/{c2[1]} OK, {c2[2]} retries.</p></div>
-      {retry_svg()}
-    </div>
-    <div class="fail-row">
-      <div class="fail-text"><h3>The reply never arrives</h3>
-      <p>The commit worked but the node died before answering. The retry finds the idempotency key and
-      returns the same transfer instead of paying twice.</p>
-      <p class="proof">Caught live at t+{replay.group(1) if replay else "4.0"}s of the kill test, replayed from node {replay.group(2) if replay else "3"}.</p></div>
-      {idem_svg()}
-    </div>
-    <div class="fail-row">
-      <div class="fail-text"><h3>A node is down</h3>
-      <p>The connection string lists all three nodes in a new random order each time. psycopg skips the dead
-      one; a connection lost mid-transaction is retried on a live node.</p>
-      <p class="proof">Node 1 down: {phases['node1_down'][1]}/{phases['node1_down'][0]} served by nodes 2 and 3.</p></div>
-      {failover_svg()}
-    </div>
-  </div>
-</section>
+    <section class="page">
+      <h2>Three ways a transfer can fail</h2>
+      <p class="lede">Each failure has one answer in <span class="mono">app/db.py</span>, and the answers work
+      together: retries are safe only because every write is idempotent.</p>
+      <div class="fail">
+        <div class="fail-row">
+          <div class="fail-text"><h3>Two transfers collide</h3>
+          <p>CockroachDB is serializable: one of them is aborted with <span class="mono">40001</span>.
+          The app reruns the whole transaction after a short, growing pause.</p>
+          <p class="proof">180 transfers out of one account at once: {c2[0]}/{c2[1]} OK, {c2[2]} retries.</p></div>
+          {retry_svg()}
+        </div>
+        <div class="fail-row">
+          <div class="fail-text"><h3>The reply never arrives</h3>
+          <p>The commit worked but the node died before answering. The retry finds the idempotency key and
+          returns the same transfer instead of paying twice.</p>
+          <p class="proof">Caught live at t+{replay.group(1) if replay else "4.0"}s of the kill test, replayed from node {replay.group(2) if replay else "3"}.</p></div>
+          {idem_svg()}
+        </div>
+        <div class="fail-row">
+          <div class="fail-text"><h3>A node is down</h3>
+          <p>The connection string lists all three nodes in a new random order each time. psycopg skips the dead
+          one; a connection lost mid-transaction is retried on a live node.</p>
+          <p class="proof">Node 1 down: {phases['node1_down'][1]}/{phases['node1_down'][0]} served by nodes 2 and 3.</p></div>
+          {failover_svg()}
+        </div>
+      </div>
+    </section>
 
-{code_page_1}
+    {code_pages_en()}
 
-<section class="page">
-  <h2>Killing a node mid-run</h2>
-  <p class="lede">Four clients send transfers non-stop. At 4 seconds node 1 is killed without warning. Later it
-  is started again and rejoins.</p>
-  {timeline_svg()}
-  <table>
-    <thead><tr><th>Phase</th><th>Requests</th><th>Succeeded</th><th>Served by node 1 · 2 · 3</th></tr></thead>
-    <tbody>
-    {''.join(f"<tr><td>{lab}</td><td class='num'>{phases[k][0]}</td><td class='num'>{phases[k][1]}</td>"
-             f"<td class='num'>{phases[k][2].get(1, 0)} · {phases[k][2].get(2, 0)} · {phases[k][2].get(3, 0)}</td></tr>"
-             for k, lab in (("all_up", "All up"), ("node1_down", "Node 1 down"), ("rejoined", "Node 1 back")))}
-    </tbody>
-  </table>
-  <p class="note"><b>What we learned.</b> Our first kill, seconds after creating the cluster, froze 4 requests:
-  11 of 75 ranges did not have their 3 copies yet. Three replicas protect you only once they exist, so the demo
-  now waits for full replication first.</p>
-</section>
+    <section class="page">
+      <h2>Killing a node mid-run</h2>
+      <p class="lede">Four clients send transfers non-stop. At 4 seconds node 1 is killed without warning. Later it
+      is started again and rejoins.</p>
+      {timeline_svg()}
+      <table>
+        <thead><tr><th>Phase</th><th>Requests</th><th>Succeeded</th><th>Served by node 1 · 2 · 3</th></tr></thead>
+        <tbody>
+        {''.join(f"<tr><td>{lab}</td><td class='num'>{phases[k][0]}</td><td class='num'>{phases[k][1]}</td>"
+                 f"<td class='num'>{phases[k][2].get(1, 0)} · {phases[k][2].get(2, 0)} · {phases[k][2].get(3, 0)}</td></tr>"
+                 for k, lab in (("all_up", "All up"), ("node1_down", "Node 1 down"), ("rejoined", "Node 1 back")))}
+        </tbody>
+      </table>
+      <p class="note"><b>What we learned.</b> Our first kill, seconds after creating the cluster, froze 4 requests:
+      11 of 75 ranges did not have their 3 copies yet. Three replicas protect you only once they exist, so the demo
+      now waits for full replication first.</p>
+    </section>
 
-<section class="page">
-  <h2>Load reaches every node</h2>
-  <p class="lede">{load_total} transfers from 8 clients at once. One in five resends an earlier request with the
-  same key, the way a client retries after a timeout.</p>
-  <div class="two charts">
-    <div><h3>Requests run by each node</h3>{hbars(load_nodes, "")}</div>
-    <div><h3>Ranges each node leads</h3>{hbars(leases_after, "")}</div>
-  </div>
-  <div class="facts small">
-    {fact(f"{load_dups}", "resends, all answered with the original")}
-    {fact(f"{load_retries}", "conflict retries absorbed")}
-    {fact(f"{load_tput}/s", f"throughput, p50 {load_p50} ms")}
-    {fact("exact", "money total, before = after")}
-  </div>
-  <h3>Many inserts at the same moment</h3>
-  <table>
-    <tbody>
-      <tr><td>12 threads create accounts</td><td class="num">{c1[0]}/{c1[1]} created</td></tr>
-      <tr><td>Everyone debits one hot account</td><td class="num">{c2[0]}/{c2[1]} OK, {c2[2]} retries</td></tr>
-      <tr><td>All inserts resent with the same keys</td><td class="num">{c3[0]}/{c3[1]} returned the original; accounts stayed at {c3[3]}</td></tr>
-    </tbody>
-  </table>
-  <h3>Run it</h3>
-  <pre class="mono">bash scripts/start_cluster.sh && bash scripts/init_db.sh
-uvicorn app.main:app --port 8000
-cd scripts && python load_test.py && python concurrent_insert_test.py && python failover_demo.py</pre>
-  <p class="small-print">Measured on one laptop running all 3 nodes, the API and the clients (CockroachDB v23.1.28, insecure mode).
-  Raw output: <span class="mono">results/</span>. Full report: <span class="mono">docs/report.pdf</span>.</p>
-</section>
+    <section class="page">
+      <h2>Load reaches every node</h2>
+      <p class="lede">{load_total} transfers from 8 clients at once. One in five resends an earlier request with the
+      same key, the way a client retries after a timeout.</p>
+      <div class="two charts">
+        <div><h3>Requests run by each node</h3>{hbars(load_nodes, "")}</div>
+        <div><h3>Ranges each node leads</h3>{hbars(leases_after, "")}</div>
+      </div>
+      <div class="facts small">
+        {fact(f"{load_dups}", "resends, all answered with the original")}
+        {fact(f"{load_retries}", "conflict retries absorbed")}
+        {fact(f"{load_tput}/s", f"throughput, p50 {load_p50} ms")}
+        {fact("exact", "money total, before = after")}
+      </div>
+      <h3>Many inserts at the same moment</h3>
+      <table>
+        <tbody>
+          <tr><td>12 threads create accounts</td><td class="num">{c1[0]}/{c1[1]} created</td></tr>
+          <tr><td>Everyone debits one hot account</td><td class="num">{c2[0]}/{c2[1]} OK, {c2[2]} retries</td></tr>
+          <tr><td>All inserts resent with the same keys</td><td class="num">{c3[0]}/{c3[1]} returned the original; accounts stayed at {c3[3]}</td></tr>
+        </tbody>
+      </table>
+      <h3>Run it</h3>
+      <pre class="mono">bash scripts/start_cluster.sh && bash scripts/init_db.sh
+    uvicorn app.main:app --port 8000
+    cd scripts && python load_test.py && python concurrent_insert_test.py && python failover_demo.py</pre>
+      <p class="small-print">Measured on one laptop running all 3 nodes, the API and the clients (CockroachDB v23.1.28, insecure mode).
+      Raw output: <span class="mono">results/</span>. Full report: <span class="mono">docs/report.pdf</span>.</p>
+    </section>
 
-</body></html>
-"""
+    </body></html>
+    """
 
-(HERE / "guide.html").write_text(html)
-print(HERE / "guide.html")
+
+from guide_ar import page_ar  # noqa: E402
+
+import sys  # noqa: E402
+for lang in (sys.argv[1:] or ["en", "ar"]):
+    LANG = lang
+    out = HERE / ("guide.html" if lang == "en" else "guide-ar.html")
+    out.write_text(page_en() if lang == "en" else page_ar(globals()))
+    print(out)
