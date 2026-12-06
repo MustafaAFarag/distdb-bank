@@ -105,3 +105,36 @@ def leaseholders_per_node():
             "[SHOW RANGES FROM DATABASE bank WITH DETAILS] GROUP BY 1 ORDER BY 1"
         ).fetchall()
     return {r[0]: r[1] for r in rows}
+
+
+def under_replicated_ranges():
+    """Ranges that do not yet have a replica on all 3 nodes."""
+    import psycopg
+
+    hosts = ",".join(f"localhost:{p}" for p in SQL_PORTS.values())
+    dsn = f"postgresql://root@{hosts}/bank?sslmode=disable"
+    with psycopg.connect(dsn, connect_timeout=5) as conn:
+        return conn.execute(
+            "SELECT count(*) FROM crdb_internal.ranges_no_leases "
+            "WHERE array_length(replicas, 1) < 3"
+        ).fetchone()[0]
+
+
+def wait_fully_replicated(timeout_s=300):
+    """Block until every range has 3 replicas.
+
+    Right after `cockroach init` the cluster is still copying ranges to the
+    other nodes. A range whose only replica sits on the node we kill becomes
+    unavailable, so the failover demo must wait for this first.
+    """
+    import time
+
+    deadline = time.time() + timeout_s
+    while True:
+        n = under_replicated_ranges()
+        if n == 0:
+            return
+        if time.time() > deadline:
+            raise RuntimeError(f"{n} ranges still under-replicated after {timeout_s}s")
+        print(f"(waiting: {n} ranges not yet on all 3 nodes)", flush=True)
+        time.sleep(5)

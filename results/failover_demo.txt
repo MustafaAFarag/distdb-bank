@@ -1,15 +1,39 @@
-cluster before: {1: True, 2: True, 3: True}  (node_id: is_live)
-sending transfers from 4 clients ..................................................................................................................................................................................
+(waiting: 11 ranges not yet on all 3 nodes)
+(waiting: 11 ranges not yet on all 3 nodes)
+(waiting: 10 ranges not yet on all 3 nodes)
+(waiting: 8 ranges not yet on all 3 nodes)
+(waiting: 7 ranges not yet on all 3 nodes)
+(waiting: 7 ranges not yet on all 3 nodes)
+(waiting: 6 ranges not yet on all 3 nodes)
+(waiting: 5 ranges not yet on all 3 nodes)
+(waiting: 4 ranges not yet on all 3 nodes)
+(waiting: 3 ranges not yet on all 3 nodes)
+(waiting: 3 ranges not yet on all 3 nodes)
+(waiting: 3 ranges not yet on all 3 nodes)
+(waiting: 3 ranges not yet on all 3 nodes)
+(waiting: 2 ranges not yet on all 3 nodes)
+(waiting: 2 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+(waiting: 1 ranges not yet on all 3 nodes)
+cluster before: {1: True, 2: True, 3: True}  (node_id: is_live), all ranges on 3 nodes
+sending transfers from 4 clients .....................................................................................................................................................................................
 *** killing node 1 (hard kill, no graceful shutdown) ***
-......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+...............................................................................................................................................................................
 *** restarting node 1 ***
 cluster after restart: {1: True, 2: True, 3: True}
 ..............................
 
 ===== FAILOVER DEMO RESULTS =====
-all_up      requests=182 ok=182 retries=  0 served_by_node={1: 57, 2: 71, 3: 54}
-node1_down  requests=482 ok=482 retries=  0 served_by_node={2: 232, 3: 250}
-rejoined    requests= 30 ok= 30 retries=  0 served_by_node={1: 11, 2: 9, 3: 10}
+all_up      requests=183 ok=183 retries=  1 served_by_node={1: 59, 2: 62, 3: 62}
+node1_down  requests=173 ok=173 retries=  0 served_by_node={2: 84, 3: 89}
+rejoined    requests= 30 ok= 30 retries=  0 served_by_node={1: 11, 2: 13, 3: 6}
+  t+  4.0s all_up      OK (replayed: committed before the crash) node=3 retries=1
 every request succeeded: True
 node 1 served nothing while down: True
-money before=280000.0000 after=280000.0000 conserved=True
+money before=100000.0000 after=100000.0000 conserved=True
+timeline written to results/failover_timeline.csv

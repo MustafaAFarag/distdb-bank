@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Distributed Bank on CockroachDB: how it works</title>
+<link rel="stylesheet" href="guide.css">
+<style>
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin.woff2) format("woff2");font-weight:400 900;}
+@font-face{font-family:"Schibsted Grotesk";src:url(fonts/schibsted-grotesk-latin-ext.woff2) format("woff2");font-weight:400 900;unicode-range:U+0100-02BA,U+1E00-1EFF;}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono-latin.woff2) format("woff2");font-weight:400 700;}
+</style>
+</head><body>
+
+<section class="page cover">
+  <header class="mast">
+    <span>Distributed Database Systems · Fall 2026 · Alexandria University, FCDS</span>
+    <span class="mono">github.com/MustafaAFarag/distdb-bank</span>
+  </header>
+  <h1>A bank that keeps<br>its books straight<br>while nodes die.</h1>
+  <p class="lede">A money-transfer API on a 3-node CockroachDB cluster. It retries conflicts, never applies the
+  same transfer twice, and keeps serving when a node is killed mid-run.</p>
+  <svg viewBox="0 0 640 300" class="cluster" role="img" aria-label="Three nodes, each holding a replica of every range">
+<rect x="0.0" y="40" width="180" height="196" rx="10" fill="#fff" stroke="#2B59D9" stroke-width="2"/>
+<text x="16.0" y="70" font-family="Schibsted Grotesk" font-size="15" fill="#2B59D9" font-weight="700" text-anchor="start" >node 1</text>
+<text x="164.0" y="70" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="end" >:26257</text>
+<rect x="26.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="60.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="94.0" y="88" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="128.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="26.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="60.0" y="122" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="94.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="128.0" y="122" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="26.0" y="156" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="60.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="94.0" y="156" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<rect x="128.0" y="156" width="26" height="26" rx="4" fill="#2B59D9" stroke="#2B59D9" stroke-width="1.5"/>
+<text x="16.0" y="225" font-family="Schibsted Grotesk" font-size="11" fill="#5A6370" font-weight="400" text-anchor="start" >leads 6 of 12 ranges</text>
+<rect x="230.0" y="40" width="180" height="196" rx="10" fill="#fff" stroke="#0E8F82" stroke-width="2"/>
+<text x="246.0" y="70" font-family="Schibsted Grotesk" font-size="15" fill="#0E8F82" font-weight="700" text-anchor="start" >node 2</text>
+<text x="394.0" y="70" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="end" >:26258</text>
+<rect x="256.0" y="88" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="290.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="324.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="358.0" y="88" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="256.0" y="122" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="290.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="324.0" y="122" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="358.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="256.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="290.0" y="156" width="26" height="26" rx="4" fill="#0E8F82" stroke="#0E8F82" stroke-width="1.5"/>
+<rect x="324.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="358.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<text x="246.0" y="225" font-family="Schibsted Grotesk" font-size="11" fill="#5A6370" font-weight="400" text-anchor="start" >leads 5 of 12 ranges</text>
+<rect x="460.0" y="40" width="180" height="196" rx="10" fill="#fff" stroke="#D4820F" stroke-width="2"/>
+<text x="476.0" y="70" font-family="Schibsted Grotesk" font-size="15" fill="#D4820F" font-weight="700" text-anchor="start" >node 3</text>
+<text x="624.0" y="70" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="end" >:26259</text>
+<rect x="486.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="520.0" y="88" width="26" height="26" rx="4" fill="#D4820F" stroke="#D4820F" stroke-width="1.5"/>
+<rect x="554.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="588.0" y="88" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="486.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="520.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="554.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="588.0" y="122" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="486.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="520.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="554.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<rect x="588.0" y="156" width="26" height="26" rx="4" fill="#fff" stroke="#C9CED5" stroke-width="1.5"/>
+<text x="476.0" y="225" font-family="Schibsted Grotesk" font-size="11" fill="#5A6370" font-weight="400" text-anchor="start" >leads 1 of 12 ranges</text>
+<line x1="184.0" y1="140" x2="226.0" y2="140" stroke="#111418" stroke-width="1.5" stroke-dasharray="3 4"/>
+<line x1="414.0" y1="140" x2="456.0" y2="140" stroke="#111418" stroke-width="1.5" stroke-dasharray="3 4"/>
+<text x="320.0" y="275" font-family="Schibsted Grotesk" font-size="12" fill="#5A6370" font-weight="400" text-anchor="middle" >Raft keeps the 3 copies in step: a write commits once 2 of 3 nodes have it</text>
+</svg>
+  <p class="caption">Each node holds a copy of every range of the bank data. A filled tile is a range that node
+  leads: it serves that range's reads and coordinates its writes. All three nodes lead some.</p>
+  <div class="facts">
+    <div class="fact"><b>200/200</b><span>transfers OK under load</span></div>
+    <div class="fact"><b>386/386</b><span>OK while a node was killed</span></div>
+    <div class="fact"><b>0</b><span>transfers applied twice</span></div>
+    <div class="fact"><b>exact</b><span>money total, every run</span></div>
+  </div>
+  <footer class="team">
+    <div><b>Team</b></div>
+    <div>Mohamed Samir Abdallah <span class="mono">23011475</span></div>
+    <div>Abdelrahman Ibrahim Desouky <span class="mono">23011100</span></div>
+    <div>Mustafa Ashraf Saad <span class="mono">23012069</span></div>
+  </footer>
+</section>
+
+<section class="page">
+  <h2>One transfer, end to end</h2>
+  <p class="lede">The client sends a key with every transfer. Any node can take the request; the nodes that hold the
+  data agree on the write before anyone is told it worked.</p>
+  <svg viewBox="0 0 640 200" role="img" aria-label="Path of one transfer">
+<rect x="10" y="20" width="140" height="82" rx="10" fill="#fff" stroke="#111418" stroke-width="1.5"/>
+<text x="24" y="46" font-family="Schibsted Grotesk" font-size="14" fill="#111418" font-weight="700" text-anchor="start" >Client</text>
+<text x="24" y="68" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >POST /transfers</text>
+<text x="24" y="86" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >+ Idempotency-Key</text>
+<rect x="175" y="20" width="140" height="82" rx="10" fill="#fff" stroke="#111418" stroke-width="1.5"/>
+<text x="189" y="46" font-family="Schibsted Grotesk" font-size="14" fill="#111418" font-weight="700" text-anchor="start" >API</text>
+<text x="189" y="68" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >FastAPI + psycopg</text>
+<text x="189" y="86" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >retry loop</text>
+<rect x="340" y="20" width="140" height="82" rx="10" fill="#fff" stroke="#111418" stroke-width="1.5"/>
+<text x="354" y="46" font-family="Schibsted Grotesk" font-size="14" fill="#111418" font-weight="700" text-anchor="start" >Any node</text>
+<text x="354" y="68" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >first live host</text>
+<text x="354" y="86" font-family="JetBrains Mono" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >in shuffled order</text>
+<path d="M154 61 H172" stroke="#111418" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M319 61 H337" stroke="#111418" stroke-width="1.5" marker-end="url(#ah)"/>
+<path d="M480 61 H505" stroke="#111418" stroke-width="1.5" marker-end="url(#ah)"/>
+<rect x="510" y="12" width="120" height="26" rx="6" fill="#2B59D9"/>
+<text x="522" y="29" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >node 1  replica</text>
+<rect x="510" y="46" width="120" height="26" rx="6" fill="#0E8F82"/>
+<text x="522" y="63" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >node 2  replica</text>
+<rect x="510" y="80" width="120" height="26" rx="6" fill="#D4820F"/>
+<text x="522" y="97" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >node 3  replica</text>
+<text x="570" y="128" font-family="Schibsted Grotesk" font-size="11" fill="#111418" font-weight="600" text-anchor="middle" >2 of 3 agree = commit</text>
+<path d="M570 140 V170 H80 V108" fill="none" stroke="#5A6370" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#ahm)"/>
+<text x="325" y="190" font-family="JetBrains Mono" font-size="11" fill="#5A6370" font-weight="400" text-anchor="middle" >201 Created  ·  X-Serving-Node: 3  ·  same id if the key was seen before</text>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#111418"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#5A6370"/></marker></defs>
+</svg>
+  <div class="steps">
+    <h3>Inside the transaction</h3>
+    <ol>
+      <li><b>Seen this key?</b> Return the recorded transfer. No money moves.</li>
+      <li><b>Lock both accounts</b> in id order, check they exist and the balance covers it.</li>
+      <li><b>Record the transfer.</b> The key column is <span class="mono">UNIQUE</span>: a racing duplicate inserts nothing.</li>
+      <li><b>Move the money</b>, then commit through Raft.</li>
+    </ol>
+  </div>
+  <h3>Why the schema fits a cluster</h3>
+  <svg viewBox="0 0 640 92" role="img" aria-label="UUID key space split in three">
+<rect x="10.0" y="22" width="202.66666666666666" height="30" rx="6" fill="#2B59D9" opacity="0.92"/>
+<text x="22.0" y="42" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >range 1  ·  lease on node 1</text>
+<rect x="216.66666666666666" y="22" width="202.66666666666666" height="30" rx="6" fill="#D4820F" opacity="0.92"/>
+<text x="228.66666666666666" y="42" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >range 2  ·  lease on node 3</text>
+<rect x="423.3333333333333" y="22" width="202.66666666666666" height="30" rx="6" fill="#0E8F82" opacity="0.92"/>
+<text x="435.3333333333333" y="42" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >range 3  ·  lease on node 2</text>
+<text x="10" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="start" >00000000…</text>
+<text x="216.66666666666666" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >55555555…</text>
+<text x="423.3333333333333" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >aaaaaaaa…</text>
+<text x="630" y="70" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >ffffffff…</text>
+<text x="10" y="14" font-family="Schibsted Grotesk" font-size="11" fill="#5A6370" font-weight="400" text-anchor="start" >accounts / transfers / both indexes: random UUID keys, split into 3 slices, scattered</text>
+</svg>
+  <div class="two">
+    <p><b>Random UUID keys.</b> Sequential ids would send every insert to the last range, so one node would
+    take every write.</p>
+    <p><b>Pre-split and scatter.</b> A new table is one range with one leader. Before the split, node 1 led
+    all 4 bank ranges; after it, all three nodes lead.</p>
+  </div>
+</section>
+
+<section class="page">
+  <h2>Three ways a transfer can fail</h2>
+  <p class="lede">Each failure has one answer in <span class="mono">app/db.py</span>, and the answers work
+  together: retries are safe only because every write is idempotent.</p>
+  <div class="fail">
+    <div class="fail-row">
+      <div class="fail-text"><h3>Two transfers collide</h3>
+      <p>CockroachDB is serializable: one of them is aborted with <span class="mono">40001</span>.
+      The app reruns the whole transaction after a short, growing pause.</p>
+      <p class="proof">180 transfers out of one account at once: 180/180 OK, 11 retries.</p></div>
+      <svg viewBox="0 0 300 120" role="img" aria-label="Retry after serialization failure">
+<rect x="0" y="20" width="110" height="26" rx="5" fill="#fff" stroke="#D7322B" stroke-width="1.5"/>
+<text x="10" y="37" font-family="Schibsted Grotesk" font-size="11" fill="#D7322B" font-weight="600" text-anchor="start" >attempt 1</text>
+<text x="10" y="64" font-family="JetBrains Mono" font-size="10.5" fill="#D7322B" font-weight="400" text-anchor="start" >40001: conflict</text>
+<path d="M115 33 H160" stroke="#5A6370" stroke-width="1.5" stroke-dasharray="2 3"/>
+<text x="137" y="26" font-family="Schibsted Grotesk" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >wait</text>
+<rect x="165" y="20" width="110" height="26" rx="5" fill="#111418"/>
+<text x="175" y="37" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >attempt 2</text>
+<text x="175" y="64" font-family="JetBrains Mono" font-size="10.5" fill="#111418" font-weight="400" text-anchor="start" >commit</text>
+<text x="0" y="100" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >backoff doubles from 50 ms, max 2 s, jittered; up to 10 tries</text>
+</svg>
+    </div>
+    <div class="fail-row">
+      <div class="fail-text"><h3>The reply never arrives</h3>
+      <p>The commit worked but the node died before answering. The retry finds the idempotency key and
+      returns the same transfer instead of paying twice.</p>
+      <p class="proof">Caught live at t+4.0s of the kill test, replayed from node 3.</p></div>
+      <svg viewBox="0 0 300 120" role="img" aria-label="Lost reply, replayed safely">
+<rect x="0" y="12" width="130" height="26" rx="5" fill="#2B59D9"/>
+<text x="10" y="29" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >commit on node 1</text>
+<path d="M135 25 H165" stroke="#D7322B" stroke-width="2"/>
+<path d="M145 17 L155 33 M155 17 L145 33" stroke="#D7322B" stroke-width="2"/>
+<text x="170" y="29" font-family="Schibsted Grotesk" font-size="11" fill="#D7322B" font-weight="600" text-anchor="start" >reply lost</text>
+<rect x="0" y="54" width="130" height="26" rx="5" fill="#D4820F"/>
+<text x="10" y="71" font-family="Schibsted Grotesk" font-size="11" fill="#fff" font-weight="600" text-anchor="start" >retry on node 3</text>
+<text x="140" y="71" font-family="Schibsted Grotesk" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >key found → same id</text>
+<text x="0" y="104" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >money moves once, even when the client cannot know</text>
+</svg>
+    </div>
+    <div class="fail-row">
+      <div class="fail-text"><h3>A node is down</h3>
+      <p>The connection string lists all three nodes in a new random order each time. psycopg skips the dead
+      one; a connection lost mid-transaction is retried on a live node.</p>
+      <p class="proof">Node 1 down: 173/173 served by nodes 2 and 3.</p></div>
+      <svg viewBox="0 0 300 120" role="img" aria-label="Dead node skipped at connect">
+<rect x="0" y="14" width="90" height="30" rx="5" fill="#fff" stroke="#D7322B" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="45" y="34" font-family="JetBrains Mono" font-size="11" fill="#D7322B" font-weight="600" text-anchor="middle" >:26257</text>
+<rect x="98" y="14" width="90" height="30" rx="5" fill="#fff" stroke="#D4820F" stroke-width="1.5"/>
+<text x="143" y="34" font-family="JetBrains Mono" font-size="11" fill="#D4820F" font-weight="600" text-anchor="middle" >:26259</text>
+<rect x="196" y="14" width="90" height="30" rx="5" fill="#fff" stroke="#0E8F82" stroke-width="1.5"/>
+<text x="241" y="34" font-family="JetBrains Mono" font-size="11" fill="#0E8F82" font-weight="600" text-anchor="middle" >:26258</text>
+<path d="M10 52 L80 6" stroke="#D7322B" stroke-width="1.5"/>
+<path d="M143 50 V64" stroke="#D4820F" stroke-width="2" marker-end="url(#ah3)"/>
+<text x="143" y="82" font-family="Schibsted Grotesk" font-size="11" fill="#D4820F" font-weight="600" text-anchor="middle" >connected</text>
+<text x="0" y="104" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="start" >host order reshuffled on every connection</text>
+<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#D4820F"/></marker></defs>
+</svg>
+    </div>
+  </div>
+</section>
+
+<section class="page">
+  <h2>Killing a node mid-run</h2>
+  <p class="lede">Four clients send transfers non-stop. At 4 seconds node 1 is killed without warning. Later it
+  is started again and rejoins.</p>
+  <svg viewBox="0 0 660 400" class="timeline" role="img" aria-label="Requests per half second by serving node; node 1 killed at 4 s">
+<rect x="130.0" y="40" width="397.6424999999999" height="306" fill="#D7322B" opacity="0.06"/>
+<line x1="44" y1="346.0" x2="646" y2="346.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="350.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >0</text>
+<line x1="44" y1="295.0" x2="646" y2="295.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="299.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >5</text>
+<line x1="44" y1="244.0" x2="646" y2="244.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="248.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >10</text>
+<line x1="44" y1="193.0" x2="646" y2="193.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="197.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >15</text>
+<line x1="44" y1="142.0" x2="646" y2="142.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="146.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >20</text>
+<line x1="44" y1="91.0" x2="646" y2="91.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="95.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >25</text>
+<line x1="44" y1="40.0" x2="646" y2="40.0" stroke="#DDE1E6" stroke-width="1"/>
+<text x="36" y="44.0" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="end" >30</text>
+<rect x="45.0" y="295.0" width="8.385" height="51.0" fill="#2B59D9"/>
+<rect x="45.0" y="223.6" width="8.385" height="71.4" fill="#0E8F82"/>
+<rect x="45.0" y="101.19999999999999" width="8.385" height="122.4" fill="#D4820F"/>
+<rect x="55.75" y="305.2" width="8.385" height="40.80000000000001" fill="#2B59D9"/>
+<rect x="55.75" y="193.0" width="8.385" height="112.19999999999999" fill="#0E8F82"/>
+<rect x="55.75" y="121.60000000000002" width="8.385" height="71.39999999999998" fill="#D4820F"/>
+<rect x="66.5" y="264.4" width="8.385" height="81.60000000000002" fill="#2B59D9"/>
+<rect x="66.5" y="182.8" width="8.385" height="81.59999999999997" fill="#0E8F82"/>
+<rect x="66.5" y="101.19999999999999" width="8.385" height="81.60000000000002" fill="#D4820F"/>
+<rect x="77.25" y="295.0" width="8.385" height="51.0" fill="#2B59D9"/>
+<rect x="77.25" y="213.4" width="8.385" height="81.6" fill="#0E8F82"/>
+<rect x="77.25" y="121.60000000000002" width="8.385" height="91.79999999999998" fill="#D4820F"/>
+<rect x="88.0" y="264.4" width="8.385" height="81.60000000000002" fill="#2B59D9"/>
+<rect x="88.0" y="152.20000000000002" width="8.385" height="112.19999999999996" fill="#0E8F82"/>
+<rect x="88.0" y="121.60000000000002" width="8.385" height="30.599999999999994" fill="#D4820F"/>
+<rect x="98.75" y="254.2" width="8.385" height="91.80000000000001" fill="#2B59D9"/>
+<rect x="98.75" y="182.8" width="8.385" height="71.39999999999998" fill="#0E8F82"/>
+<rect x="98.75" y="121.60000000000002" width="8.385" height="61.19999999999999" fill="#D4820F"/>
+<rect x="109.5" y="254.2" width="8.385" height="91.80000000000001" fill="#2B59D9"/>
+<rect x="109.5" y="223.6" width="8.385" height="30.599999999999994" fill="#0E8F82"/>
+<rect x="109.5" y="111.39999999999998" width="8.385" height="112.20000000000002" fill="#D4820F"/>
+<rect x="120.25" y="233.8" width="8.385" height="112.19999999999999" fill="#2B59D9"/>
+<rect x="120.25" y="162.4" width="8.385" height="71.4" fill="#0E8F82"/>
+<rect x="120.25" y="111.39999999999998" width="8.385" height="51.00000000000003" fill="#D4820F"/>
+<rect x="131.0" y="295.0" width="8.385" height="51.0" fill="#0E8F82"/>
+<rect x="131.0" y="233.8" width="8.385" height="61.19999999999999" fill="#D4820F"/>
+<rect x="270.75" y="274.6" width="8.385" height="71.39999999999998" fill="#0E8F82"/>
+<rect x="270.75" y="182.8" width="8.385" height="91.80000000000001" fill="#D4820F"/>
+<rect x="281.5" y="223.6" width="8.385" height="122.4" fill="#0E8F82"/>
+<rect x="281.5" y="80.80000000000001" width="8.385" height="142.79999999999998" fill="#D4820F"/>
+<rect x="292.25" y="244.0" width="8.385" height="102.0" fill="#0E8F82"/>
+<rect x="292.25" y="111.39999999999998" width="8.385" height="132.60000000000002" fill="#D4820F"/>
+<rect x="303.0" y="193.0" width="8.385" height="153.0" fill="#0E8F82"/>
+<rect x="303.0" y="101.19999999999999" width="8.385" height="91.80000000000001" fill="#D4820F"/>
+<rect x="313.75" y="213.4" width="8.385" height="132.6" fill="#0E8F82"/>
+<rect x="313.75" y="101.19999999999999" width="8.385" height="112.20000000000002" fill="#D4820F"/>
+<rect x="324.5" y="254.2" width="8.385" height="91.80000000000001" fill="#0E8F82"/>
+<rect x="324.5" y="111.39999999999998" width="8.385" height="142.8" fill="#D4820F"/>
+<rect x="335.25" y="223.6" width="8.385" height="122.4" fill="#0E8F82"/>
+<rect x="335.25" y="91.0" width="8.385" height="132.6" fill="#D4820F"/>
+<rect x="346.0" y="335.8" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="346.0" y="325.6" width="8.385" height="10.199999999999989" fill="#D4820F"/>
+<rect x="539.5" y="335.8" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="550.25" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="550.25" y="325.6" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="561.0" y="315.4" width="8.385" height="30.600000000000023" fill="#0E8F82"/>
+<rect x="561.0" y="305.2" width="8.385" height="10.199999999999989" fill="#D4820F"/>
+<rect x="571.75" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="571.75" y="325.6" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="571.75" y="305.2" width="8.385" height="20.400000000000034" fill="#D4820F"/>
+<rect x="582.5" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="582.5" y="315.4" width="8.385" height="20.400000000000034" fill="#0E8F82"/>
+<rect x="593.25" y="335.8" width="8.385" height="10.199999999999989" fill="#2B59D9"/>
+<rect x="593.25" y="325.6" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="593.25" y="305.2" width="8.385" height="20.400000000000034" fill="#D4820F"/>
+<rect x="604.0" y="325.6" width="8.385" height="20.399999999999977" fill="#2B59D9"/>
+<rect x="604.0" y="315.4" width="8.385" height="10.200000000000045" fill="#0E8F82"/>
+<rect x="614.75" y="315.4" width="8.385" height="30.600000000000023" fill="#2B59D9"/>
+<rect x="614.75" y="305.2" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="625.5" y="325.6" width="8.385" height="20.399999999999977" fill="#2B59D9"/>
+<rect x="625.5" y="315.4" width="8.385" height="10.200000000000045" fill="#0E8F82"/>
+<rect x="636.25" y="335.8" width="8.385" height="10.199999999999989" fill="#0E8F82"/>
+<rect x="636.25" y="325.6" width="8.385" height="10.199999999999989" fill="#D4820F"/>
+<line x1="130.0" y1="22" x2="130.0" y2="346" stroke="#D7322B" stroke-width="2"/>
+<text x="136.0" y="32" font-family="Schibsted Grotesk" font-size="11" fill="#D7322B" font-weight="700" text-anchor="start" >node 1 killed (SIGKILL)</text>
+<text x="201.1865" y="156.28" font-family="Schibsted Grotesk" font-size="13" fill="#111418" font-weight="800" text-anchor="middle" >7 s pause</text>
+<text x="201.1865" y="173.28" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="middle" >leases move to</text>
+<text x="201.1865" y="187.28" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="middle" >nodes 2 and 3;</text>
+<text x="201.1865" y="201.28" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="middle" >no request fails</text>
+<text x="436.55774999999994" y="254.2" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="middle" >clients stop,</text>
+<text x="436.55774999999994" y="268.2" font-family="Schibsted Grotesk" font-size="10.5" fill="#5A6370" font-weight="400" text-anchor="middle" >node 1 restarts</text>
+<line x1="527.6424999999999" y1="22" x2="527.6424999999999" y2="346" stroke="#2B59D9" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="521.6424999999999" y="32" font-family="Schibsted Grotesk" font-size="11" fill="#2B59D9" font-weight="700" text-anchor="end" >node 1 back</text>
+<text x="44.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >0s</text>
+<text x="130.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >4s</text>
+<text x="216.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >8s</text>
+<text x="302.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >12s</text>
+<text x="388.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >16s</text>
+<text x="474.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >20s</text>
+<text x="560.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >24s</text>
+<text x="646.0" y="364" font-family="JetBrains Mono" font-size="10" fill="#5A6370" font-weight="400" text-anchor="middle" >28s</text>
+<text x="44" y="388" font-family="Schibsted Grotesk" font-size="11" fill="#5A6370" font-weight="400" text-anchor="start" >requests completed per 0.5 s, coloured by the node that ran them</text>
+<defs><marker id="tl" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10z" fill="#111418"/></marker><marker id="tr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#111418"/></marker></defs>
+</svg>
+  <table>
+    <thead><tr><th>Phase</th><th>Requests</th><th>Succeeded</th><th>Served by node 1 · 2 · 3</th></tr></thead>
+    <tbody>
+    <tr><td>All up</td><td class='num'>183</td><td class='num'>183</td><td class='num'>59 · 62 · 62</td></tr><tr><td>Node 1 down</td><td class='num'>173</td><td class='num'>173</td><td class='num'>0 · 84 · 89</td></tr><tr><td>Node 1 back</td><td class='num'>30</td><td class='num'>30</td><td class='num'>11 · 13 · 6</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><b>What we learned.</b> Our first kill, seconds after creating the cluster, froze 4 requests:
+  11 of 75 ranges did not have their 3 copies yet. Three replicas protect you only once they exist, so the demo
+  now waits for full replication first.</p>
+</section>
+
+<section class="page">
+  <h2>Load reaches every node</h2>
+  <p class="lede">200 transfers from 8 clients at once. One in five resends an earlier request with the
+  same key, the way a client retries after a timeout.</p>
+  <div class="two charts">
+    <div><h3>Requests run by each node</h3><svg viewBox="0 0 300 100" role="img">
+<text x="0" y="20" font-family="Schibsted Grotesk" font-size="11" fill="#2B59D9" font-weight="700" text-anchor="start" >node 1</text>
+<rect x="60" y="8" width="169.17808219178082" height="16" rx="3" fill="#2B59D9"/>
+<text x="235.17808219178082" y="20" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >65</text>
+<text x="0" y="50" font-family="Schibsted Grotesk" font-size="11" fill="#0E8F82" font-weight="700" text-anchor="start" >node 2</text>
+<rect x="60" y="38" width="161.36986301369862" height="16" rx="3" fill="#0E8F82"/>
+<text x="227.36986301369862" y="50" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >62</text>
+<text x="0" y="80" font-family="Schibsted Grotesk" font-size="11" fill="#D4820F" font-weight="700" text-anchor="start" >node 3</text>
+<rect x="60" y="68" width="190.0" height="16" rx="3" fill="#D4820F"/>
+<text x="256.0" y="80" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >73</text>
+</svg></div>
+    <div><h3>Ranges each node leads</h3><svg viewBox="0 0 300 100" role="img">
+<text x="0" y="20" font-family="Schibsted Grotesk" font-size="11" fill="#2B59D9" font-weight="700" text-anchor="start" >node 1</text>
+<rect x="60" y="8" width="190.0" height="16" rx="3" fill="#2B59D9"/>
+<text x="256.0" y="20" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >6</text>
+<text x="0" y="50" font-family="Schibsted Grotesk" font-size="11" fill="#0E8F82" font-weight="700" text-anchor="start" >node 2</text>
+<rect x="60" y="38" width="158.33333333333334" height="16" rx="3" fill="#0E8F82"/>
+<text x="224.33333333333334" y="50" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >5</text>
+<text x="0" y="80" font-family="Schibsted Grotesk" font-size="11" fill="#D4820F" font-weight="700" text-anchor="start" >node 3</text>
+<rect x="60" y="68" width="31.666666666666668" height="16" rx="3" fill="#D4820F"/>
+<text x="97.66666666666667" y="80" font-family="JetBrains Mono" font-size="11" fill="#111418" font-weight="600" text-anchor="start" >1</text>
+</svg></div>
+  </div>
+  <div class="facts small">
+    <div class="fact"><b>37</b><span>resends, all answered with the original</span></div>
+    <div class="fact"><b>11</b><span>conflict retries absorbed</span></div>
+    <div class="fact"><b>45.4/s</b><span>throughput, p50 79 ms</span></div>
+    <div class="fact"><b>exact</b><span>money total, before = after</span></div>
+  </div>
+  <h3>Many inserts at the same moment</h3>
+  <table>
+    <tbody>
+      <tr><td>12 threads create accounts</td><td class="num">180/180 created</td></tr>
+      <tr><td>Everyone debits one hot account</td><td class="num">180/180 OK, 11 retries</td></tr>
+      <tr><td>All inserts resent with the same keys</td><td class="num">180/180 returned the original; accounts stayed at 190</td></tr>
+    </tbody>
+  </table>
+  <h3>Run it</h3>
+  <pre class="mono">bash scripts/start_cluster.sh && bash scripts/init_db.sh
+uvicorn app.main:app --port 8000
+cd scripts && python load_test.py && python concurrent_insert_test.py && python failover_demo.py</pre>
+  <p class="small-print">Measured on one laptop running all 3 nodes, the API and the clients (CockroachDB v23.1.28, insecure mode).
+  Raw output: <span class="mono">results/</span>. Full report: <span class="mono">docs/report.pdf</span>.</p>
+</section>
+
+</body></html>

@@ -150,28 +150,32 @@ All three nodes served SQL traffic and all three led ranges. Leases keep moving:
 
 ![DB Console, Replication dashboard: ranges and replicas per node during the tests (the dips are node 1 being killed and rejoining).](img/console-replication.png)
 
-### 5.3 Stress test: take down a node (`scripts/failover_demo.py`, `results/failover_demo.txt`)
+### 5.3 Stress test: take down a node (`scripts/failover_demo.py`, `results/failover_demo.txt`, `results/failover_timeline.csv`)
 
-4 clients send transfers continuously. After 4 seconds node 1 is killed hard (SIGKILL, no graceful drain). The clients keep going for another 10 seconds. Then node 1 is restarted, and 30 more transfers are sent.
+The demo first waits until every range has a replica on all 3 nodes (see Section 6). Then:
+
+1. 4 clients send transfers continuously.
+2. After 4 seconds node 1 is killed hard (SIGKILL, no graceful drain).
+3. The clients keep going for another 10 seconds.
+4. Node 1 is restarted, and 30 more transfers are sent.
 
 | Phase | Requests | Succeeded | Served by node |
 |---|---|---|---|
-| All 3 nodes up | 182 | 182 | 1: 57, 2: 71, 3: 54 |
-| Node 1 killed | 482 | 482 | 2: 232, 3: 250 |
-| Node 1 restarted | 30 | 30 | 1: 11, 2: 9, 3: 10 |
+| All 3 nodes up | 183 | 183 | 1: 59, 2: 62, 3: 62 |
+| Node 1 killed | 173 | 173 | 2: 84, 3: 89 |
+| Node 1 restarted | 30 | 30 | 1: 11, 2: 13, 3: 6 |
 
 - Every request succeeded and node 1 served nothing while it was down.
 - After the restart the cluster reported `{1: True, 2: True, 3: True}`, and node 1 served requests again.
-- Money was conserved: 280000.0000 before and after.
+- Money was conserved: 100000.0000 before and after.
 
-In an earlier run of the same demo, the kill hit a transfer at the exact moment of its commit on node 1 (`results/failover_demo.txt` keeps only the last run):
+The kill hit one transfer at the exact moment of its commit:
 
 ```
-t+  2.7s all_up      OK node=1 retries=1
-t+  4.0s all_up      HTTP 200 node=None retries=0
+t+  4.0s all_up   OK (replayed: committed before the crash) node=3 retries=1
 ```
 
-The transfer had committed but the reply was lost with the node. The API's retry connected to a surviving node, found the idempotency key, and returned the original transfer (HTTP 200, `duplicated: true`) instead of moving the money a second time. That run's money check also passed. It is the case that retries and idempotency together exist to handle. The demo now reports it as `OK (replayed: committed before the crash)`.
+The transfer had committed on node 1, but the reply was lost with the node. The API's retry connected to node 3, found the idempotency key, and returned the original transfer (HTTP 200, `duplicated: true`) instead of moving the money a second time. This is the case that retries and idempotency together exist to handle.
 
 ### 5.4 Stress test: multiple insertions at the same time (`scripts/concurrent_insert_test.py`, `results/concurrent_insert_test.txt`)
 
@@ -184,6 +188,7 @@ The transfer had committed but the reply was lost with the node. The API's retry
 
 - **The cluster start hung on a fresh data directory.** `cockroach start --background` returns only once the node is ready, and a brand-new cluster is not ready until `cockroach init` runs. Starting the nodes one after another therefore blocked on the first one. The script now starts all three in parallel, then runs `init`, then waits.
 - **One node led every range.** The first load test showed `{1: 4}` leaseholders: UUID keys alone do not help while a table is still a single range. The fix was the pre-split + `SCATTER` in `schema.sql` (Section 3).
+- **Killing a node right after `init` froze requests.** Our first kill on a freshly created cluster left 4 requests hanging for 60 s. Just after `init`, CockroachDB is still copying ranges to the other nodes. When we checked, 11 of 75 ranges still had fewer than 3 replicas, so any range whose only copy was on node 1 became unavailable. The demo now waits until every range has 3 replicas before it kills a node (`wait_fully_replicated` in `scripts/_cluster.py`). Lesson: replication factor 3 protects you only once the replicas exist.
 - **The serving node was measured on the wrong connection.** An early version read the node id on a separate connection, so it did not show which node really ran the transfer. It is now read on the transaction's own connection.
 - **A resend with a different payload was silently accepted.** The API now answers 409. The load test also had to be fixed to resend the exact same request, as a real client retry does.
 

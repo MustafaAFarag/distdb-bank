@@ -1,0 +1,75 @@
+@page { size: A4; margin: 0; }
+:root {
+  --ink: #111418; --muted: #5A6370; --line: #DDE1E6; --paper: #FFFFFF;
+  --n1: #2B59D9; --n2: #0E8F82; --n3: #D4820F; --fault: #D7322B;
+}
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: #E9ECEF; color: var(--ink);
+  font: 400 10.5pt/1.5 "Schibsted Grotesk", system-ui, sans-serif; }
+::selection { background: var(--n1); color: #fff; }
+.mono, pre, code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .88em; }
+
+.page { width: 210mm; height: 297mm; padding: 16mm 17mm 14mm; margin: 0 auto 10mm; background: var(--paper);
+  position: relative; overflow: hidden; page-break-after: always; break-after: page;
+  display: flex; flex-direction: column; }
+@media print { body { background: none; } .page { margin: 0; } }
+
+h1 { font-weight: 900; font-size: 40pt; line-height: 1.02; letter-spacing: -0.035em; margin: 14mm 0 5mm; }
+h2 { font-weight: 800; font-size: 24pt; line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 3mm; }
+h3 { font-weight: 700; font-size: 11.5pt; letter-spacing: -0.01em; margin: 6mm 0 2mm; }
+p { margin: 0 0 2.5mm; max-width: 68ch; }
+.lede { font-size: 12pt; color: var(--muted); max-width: 60ch; margin-bottom: 6mm; }
+b { font-weight: 700; }
+svg { display: block; width: 100%; height: auto; }
+
+/* page furniture: a thin ledger rule with the node colours */
+.page::after { content: ""; position: absolute; left: 17mm; right: 17mm; bottom: 9mm; height: 3px;
+  background: linear-gradient(90deg, var(--n1) 0 33.3%, var(--n2) 33.3% 66.6%, var(--n3) 66.6%); }
+
+/* cover */
+.mast { display: flex; justify-content: space-between; font-size: 8.5pt; color: var(--muted);
+  border-bottom: 1px solid var(--line); padding-bottom: 3mm; }
+.cover .lede { font-size: 13pt; }
+.cluster { margin: 2mm 0 0; }
+.caption { font-size: 9pt; color: var(--muted); max-width: 70ch; margin-top: 1mm; }
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1.5px solid var(--ink);
+  margin-top: 6mm; }
+.fact { padding: 3mm 3mm 0 0; display: flex; flex-direction: column; gap: 1mm; }
+.fact + .fact { padding-left: 4mm; border-left: 1px solid var(--line); }
+.fact b { font-size: 19pt; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.fact span { font-size: 9pt; color: var(--muted); }
+.facts.small .fact b { font-size: 15pt; }
+.team { margin-top: auto; padding-top: 5mm; border-top: 1px solid var(--line); display: grid;
+  grid-template-columns: 14mm repeat(3, 1fr); gap: 3mm; font-size: 9.5pt; padding-bottom: 4mm; }
+.team .mono { color: var(--muted); display: block; }
+
+/* steps */
+.steps ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid;
+  grid-template-columns: repeat(2, 1fr); gap: 3mm 8mm; }
+.steps li { counter-increment: s; position: relative; padding-left: 8mm; font-size: 10pt; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: -1pt; font-weight: 800;
+  font-size: 15pt; line-height: 1; color: var(--ink); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+.two p { font-size: 10pt; }
+
+/* failures */
+.fail { margin-top: 4mm; }
+.fail-row { display: grid; grid-template-columns: 1fr 82mm; gap: 10mm; align-items: center;
+  padding: 12mm 0; border-top: 1px solid var(--line); }
+.fail-row:last-child { border-bottom: 1px solid var(--line); }
+.fail-row h3 { margin-top: 0; font-size: 13pt; }
+.fail-text p { font-size: 10.5pt; }
+.proof { color: var(--ink); font-weight: 600; font-size: 9.5pt !important; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-top: 3mm; }
+th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1.5px solid var(--ink); padding: 2mm 2mm 2mm 0; }
+td { border-bottom: 1px solid var(--line); padding: 2mm 2mm 2mm 0; }
+td.num, .fact b { font-variant-numeric: tabular-nums; }
+.note { margin-top: 6mm; font-size: 10pt; padding: 4mm 5mm; background: #FBF1F0; border: 1px solid #F1CFCB;
+  border-radius: 6px; max-width: none; }
+.charts h3 { margin-top: 2mm; }
+pre { background: #F4F6F8; border: 1px solid var(--line); border-radius: 6px; padding: 3mm 4mm; margin: 0;
+  white-space: pre-wrap; font-size: 8.5pt; line-height: 1.6; }
+.small-print { margin-top: auto; font-size: 8.5pt; color: var(--muted); padding-bottom: 4mm; max-width: none; }

@@ -17,10 +17,11 @@ import time
 import uuid
 from collections import Counter
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 
-from _cluster import kill_node, node_liveness, restart_node
+from _cluster import kill_node, node_liveness, restart_node, wait_fully_replicated
 
 API = "http://localhost:8000"
 KILL_AFTER_S = 4
@@ -72,7 +73,8 @@ def main():
     accounts = [a["id"] for a in client.get("/accounts").json()["accounts"]
                 if Decimal(a["balance"]) >= 5000]
     before = total_money(client)
-    print(f"cluster before: {node_liveness()}  (node_id: is_live)")
+    wait_fully_replicated()  # a range living only on node 1 would die with it
+    print(f"cluster before: {node_liveness()}  (node_id: is_live), all ranges on 3 nodes")
     log = []
 
     start = time.time()
@@ -129,6 +131,14 @@ def main():
     print(f"every request succeeded: {all_ok}")
     print(f"node 1 served nothing while down: {1 not in down_nodes}")
     print(f"money before={before} after={after} conserved={before == after}")
+
+    # per-request timeline for the report's chart
+    out = Path(__file__).resolve().parent.parent / "results" / "failover_timeline.csv"
+    with open(out, "w") as f:
+        f.write("t_seconds,phase,status,serving_node,retries\n")
+        for t, ph, status, node, retries in sorted(log):
+            f.write(f"{t - start:.3f},{ph},{status},{node or ''},{retries}\n")
+    print(f"timeline written to results/{out.name}")
 
 
 if __name__ == "__main__":

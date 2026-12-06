@@ -17,6 +17,8 @@ Python REST API that handles failed transactions and dead nodes.
 
 **Report:** [`docs/report.pdf`](docs/report.pdf) (source: [`docs/report.md`](docs/report.md))
 
+**How it works, in 5 visual pages:** [`docs/how-it-works.pdf`](docs/how-it-works.pdf) (built from `results/` by `docs/guide/build.py`)
+
 ## Brief requirements and where they are done
 
 | Requirement | Where |
