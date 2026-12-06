@@ -306,6 +306,187 @@ def hbars(data, title_fmt, maxv=None, unit=""):
     return "\n".join(o)
 
 
+
+# ---------------------------------------------------------------- code snippets
+# Read straight from the source, so the line numbers stay right when code moves.
+import ast
+import html as _html
+import io
+import keyword
+import tokenize
+
+
+def src_lines(rel):
+    return (ROOT / rel).read_text().splitlines()
+
+
+def line_of(rel, needle, after=1):
+    """1-based line number of the first line at/after `after` containing needle."""
+    for i, l in enumerate(src_lines(rel), 1):
+        if i >= after and needle in l:
+            return i
+    raise ValueError(f"{needle!r} not found in {rel}")
+
+
+def func_range(rel, name, drop_docstring=True):
+    tree = ast.parse((ROOT / rel).read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == name:
+            start = min([d.lineno for d in node.decorator_list] + [node.lineno])
+            skip = set()
+            body0 = node.body[0]
+            if drop_docstring and isinstance(body0, ast.Expr) and isinstance(
+                    getattr(body0, "value", None), ast.Constant) and isinstance(body0.value.value, str):
+                skip = set(range(body0.lineno, body0.end_lineno + 1))
+            return start, node.end_lineno, skip
+    raise ValueError(name)
+
+
+def hl_python(line):
+    out, pos = [], 0
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(line + "\n").readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return _html.escape(line)
+    for t in toks:
+        if t.type in (tokenize.NEWLINE, tokenize.NL, tokenize.ENDMARKER, tokenize.INDENT, tokenize.DEDENT):
+            continue
+        sc, ec = t.start[1], t.end[1]
+        if t.start[0] != 1:
+            continue
+        out.append(_html.escape(line[pos:sc]))
+        txt = _html.escape(line[sc:ec])
+        if t.type == tokenize.COMMENT:
+            out.append(f'<i class="c">{txt}</i>')
+        elif t.type == tokenize.STRING:
+            out.append(f'<i class="s">{txt}</i>')
+        elif t.type == tokenize.NAME and keyword.iskeyword(t.string):
+            out.append(f'<i class="k">{txt}</i>')
+        elif t.type == tokenize.NUMBER:
+            out.append(f'<i class="n">{txt}</i>')
+        else:
+            out.append(txt)
+        pos = ec
+    out.append(_html.escape(line[pos:]))
+    return "".join(out)
+
+
+SQL_KW = re.compile(r"\b(CREATE|TABLE|IF|NOT|EXISTS|PRIMARY|KEY|DEFAULT|UNIQUE|NULL|REFERENCES|CHECK|"
+                    r"ALTER|INDEX|SPLIT|AT|VALUES|SCATTER|ON|UUID|TEXT|DECIMAL|TIMESTAMPTZ)\b")
+
+
+def hl_sql(line):
+    if line.strip().startswith("--"):
+        return f'<i class="c">{_html.escape(line)}</i>'
+    e = _html.escape(line)
+    e = re.sub(r"('[^']*')", r'<i class="s">\1</i>', e)
+    return SQL_KW.sub(r'<i class="k">\1</i>', e)
+
+
+def snippet(rel, start, end, skip=(), mark=(), title=None):
+    lines = src_lines(rel)
+    hl = hl_sql if rel.endswith(".sql") else hl_python
+    rows = []
+    prev = None
+    for n in range(start, end + 1):
+        if n in skip:
+            continue
+        if prev is not None and n != prev + 1:
+            rows.append('<tr class="gap"><td>⋯</td><td></td></tr>')
+        cls = ' class="mark"' if n in mark else ""
+        rows.append(f'<tr{cls}><td>{n}</td><td>{hl(lines[n - 1]) or "&nbsp;"}</td></tr>')
+        prev = n
+    head = title or f"{rel} · lines {start}–{end}"
+    return (f'<figure class="code"><figcaption><span class="mono">{_html.escape(rel)}</span>'
+            f'<span>{"line " + str(start) if start == end else f"lines {start}–{end}"}</span></figcaption>'
+            f'<table class="src">{"".join(rows)}</table></figure>')
+
+
+def notes(items):
+    lis = "".join(f'<li><span class="ln mono">{ln}</span><span>{t}</span></li>' for ln, t in items)
+    return f'<ul class="notes">{lis}</ul>'
+
+
+DB = "app/db.py"
+MAIN = "app/main.py"
+SQL = "schema.sql"
+
+r0, r1, rskip = func_range(DB, "run_with_retry")
+L_hosts = line_of(DB, "HOSTS = [")
+L_dsn0, L_dsn1, _ = func_range(DB, "_dsn")
+L_conn0, L_conn1, _ = func_range(DB, "connect")
+L_retryable = line_of(DB, "RETRYABLE = (")
+L_with = line_of(DB, "with connect() as conn", r0)
+L_node = line_of(DB, "node = serving_node(conn)", r0)
+L_except = line_of(DB, "except RETRYABLE", r0)
+L_max = line_of(DB, "if attempt >= MAX_ATTEMPTS", r0)
+L_sleep = line_of(DB, "time.sleep(", r0)
+
+t0, t1, tskip = func_range(DB, "transfer_money")
+L_seen = line_of(DB, "done = _existing_transfer(", t0)
+L_lock = line_of(DB, "FOR UPDATE", t0)
+L_funds = line_of(DB, "raise InsufficientFunds", t0)
+L_ins = line_of(DB, "ON CONFLICT (idempotency_key) DO NOTHING", t0)
+L_race = line_of(DB, "if row is None:", L_ins)
+L_move = line_of(DB, "UPDATE accounts SET balance = balance -", t0)
+v0 = line_of(DB, "amount = Decimal(str(amount))", t0)
+v1 = line_of(DB, 'raise ValueError("from_account and to_account must differ")', t0) + 1
+x0 = line_of(DB, "missing = [", t0)
+x1 = line_of(DB, "raise AccountNotFound", t0)
+tskip = set(tskip) | set(range(v0, v1 + 1)) | set(range(x0, x1 + 1))
+
+e0, e1, eskip = func_range(DB, "_existing_transfer")
+L_conflict = line_of(DB, "raise IdempotencyConflict", e0)
+
+m0 = line_of(MAIN, '@app.post("/transfers"')
+m_req = line_of(MAIN, "if not idempotency_key:", m0)
+
+s_tr = line_of(SQL, "CREATE TABLE IF NOT EXISTS transfers")
+s_key = line_of(SQL, "idempotency_key  TEXT NOT NULL UNIQUE")
+s_tr_end = line_of(SQL, ");", s_tr)
+s_split = line_of(SQL, "ALTER TABLE accounts SPLIT AT")
+s_scatter = line_of(SQL, "ALTER TABLE transfers SCATTER")
+
+notes_0 = notes([
+    (f"{L_dsn0 + 1}", "Shuffle the three hosts for every new connection: psycopg takes the first live one, so a dead node is skipped and connections spread evenly."),
+    (f"{L_retryable}", "What counts as “try again”: 40001 serialization failures, and connection errors from a node that died."),
+    (f"{L_with}", "One attempt = one fresh connection and one whole transaction; it commits when the block ends."),
+    (f"{L_node}", "Read which node ran it, on the same connection: this is the X-Serving-Node header."),
+    (f"{L_except}–{L_sleep}", "On a retryable error, wait (50 ms doubling, capped at 2 s, jittered) and run it all again, up to 10 times. Any other error goes straight to the client."),
+  ])
+notes_1 = notes([
+    (f"main.py {m_req}", "No key, no transfer: the API refuses it with 400, so every transfer is safe to resend."),
+    (f"{L_seen}", "Step 1: key already recorded? Return that transfer (409 if the payload differs, line " + str(L_conflict) + ")."),
+    (f"{L_lock}", "Step 2: lock both accounts in id order, so two transfers between the same pair cannot deadlock."),
+    (f"{L_ins}", "Step 3: record it. schema.sql line " + str(s_key) + " makes the key UNIQUE; a racing duplicate inserts nothing (line " + str(L_race) + ") and moves no money."),
+    (f"{L_move}", "Step 4: move the money. All four steps are one transaction: all or nothing."),
+  ])
+
+code_page_1 = f"""
+<section class="page">
+  <h2>The code: failover and retries</h2>
+  <p class="lede">Every request runs through one function. It picks a live node, runs the whole transaction,
+  and starts over on a conflict or a dead connection.</p>
+  {snippet(DB, L_hosts, L_hosts)}
+  {snippet(DB, L_dsn0, L_conn1, mark={L_dsn0 + 1})}
+  {snippet(DB, L_retryable, L_retryable, mark={L_retryable})}
+  {snippet(DB, r0, r1, skip=rskip, mark={L_with, L_except, L_sleep})}
+  {notes_0}
+</section>
+
+<section class="page">
+  <h2>The code: a transfer that happens once</h2>
+  <p class="lede">The idempotency key is checked before anything else and enforced again by the database, so
+  a resent request can never move money twice.</p>
+  <div class="two code-two">
+    {snippet(MAIN, m_req, m_req + 1, mark={m_req})}
+    {snippet(SQL, s_key, s_key, mark={s_key})}
+  </div>
+  {snippet(DB, t0, t1, skip=tskip, mark={L_seen, L_lock, L_ins, L_race, L_move})}
+  {notes_1}
+</section>
+"""
+
 # ---------------------------------------------------------------- page
 def fact(num, label):
     return f'<div class="fact"><b>{num}</b><span>{label}</span></div>'
@@ -342,10 +523,13 @@ html = f"""<!DOCTYPE html>
     {fact("exact", "money total, every run")}
   </div>
   <footer class="team">
-    <div><b>Team</b></div>
+    <div class="team-h"><b>Team</b></div>
     <div>Mohamed Samir Abdallah <span class="mono">23011475</span></div>
     <div>Abdelrahman Ibrahim Desouky <span class="mono">23011100</span></div>
     <div>Mustafa Ashraf Saad <span class="mono">23012069</span></div>
+    <div>Yousef Sherif Mohamed Samir <span class="mono">23011187</span></div>
+    <div>Amr Sherif Soliman <span class="mono">23011396</span></div>
+    <div>Mohaymen Hany Mohamed <span class="mono">23011572</span></div>
   </footer>
 </section>
 
@@ -401,6 +585,8 @@ html = f"""<!DOCTYPE html>
     </div>
   </div>
 </section>
+
+{code_page_1}
 
 <section class="page">
   <h2>Killing a node mid-run</h2>

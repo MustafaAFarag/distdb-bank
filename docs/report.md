@@ -11,7 +11,9 @@ Professor: Dr. Hatem. TAs: Eng Zeina Sherif, Aly Sewelam
 | Mohamed Samir Abdallah | 23011475 |
 | Abdelrahman Ibrahim Desouky | 23011100 |
 | Mustafa Ashraf Saad | 23012069 |
-| TODO: remaining members | |
+| Yousef Sherif Mohamed Samir | 23011187 |
+| Amr Sherif Soliman | 23011396 |
+| Mohaymen Hany Mohamed | 23011572 |
 
 
 **Application topic:** 1. Simple banking transfer system

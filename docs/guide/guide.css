@@ -8,7 +8,8 @@ html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; background: #E9ECEF; color: var(--ink);
   font: 400 10.5pt/1.5 "Schibsted Grotesk", system-ui, sans-serif; }
 ::selection { background: var(--n1); color: #fff; }
-.mono, pre, code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .88em; }
+.mono, pre, code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .88em;
+  font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
 
 .page { width: 210mm; height: 297mm; padding: 16mm 17mm 14mm; margin: 0 auto 10mm; background: var(--paper);
   position: relative; overflow: hidden; page-break-after: always; break-after: page;
@@ -41,7 +42,8 @@ svg { display: block; width: 100%; height: auto; }
 .fact span { font-size: 9pt; color: var(--muted); }
 .facts.small .fact b { font-size: 15pt; }
 .team { margin-top: auto; padding-top: 5mm; border-top: 1px solid var(--line); display: grid;
-  grid-template-columns: 14mm repeat(3, 1fr); gap: 3mm; font-size: 9.5pt; padding-bottom: 4mm; }
+  grid-template-columns: 14mm repeat(3, 1fr); gap: 3mm 4mm; font-size: 9.5pt; padding-bottom: 4mm; }
+.team .team-h { grid-row: span 2; }
 .team .mono { color: var(--muted); display: block; }
 
 /* steps */
@@ -73,3 +75,25 @@ td.num, .fact b { font-variant-numeric: tabular-nums; }
 pre { background: #F4F6F8; border: 1px solid var(--line); border-radius: 6px; padding: 3mm 4mm; margin: 0;
   white-space: pre-wrap; font-size: 8.5pt; line-height: 1.6; }
 .small-print { margin-top: auto; font-size: 8.5pt; color: var(--muted); padding-bottom: 4mm; max-width: none; }
+
+/* code */
+.code { margin: 0 0 3mm; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.code figcaption { display: flex; justify-content: space-between; font-size: 8pt; color: var(--muted);
+  background: #F4F6F8; border-bottom: 1px solid var(--line); padding: 1.2mm 3mm; }
+.code figcaption .mono { color: var(--ink); font-weight: 600; }
+.src { margin: 0; border-collapse: collapse; width: 100%; font: 400 7.6pt/1.4 "JetBrains Mono", monospace;
+  font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
+.src td { border: 0; padding: 0 3mm 0 0; white-space: pre-wrap; vertical-align: top; }
+.src td:first-child { width: 9mm; text-align: right; color: #9AA2AC; padding: 0 2.5mm 0 0; user-select: none;
+  background: #FAFBFC; border-right: 1px solid var(--line); }
+.src td:last-child { padding-left: 3mm; }
+.src tr:first-child td { padding-top: 1.5mm; } .src tr:last-child td { padding-bottom: 1.5mm; }
+.src tr.mark td { background: #EEF2FD; } .src tr.mark td:first-child { color: var(--n1); font-weight: 700; background: #E3E9FB; }
+.src tr.gap td { color: #9AA2AC; }
+.src i { font-style: normal; } .src .k { color: var(--ink); font-weight: 700; } .src .s { color: #0B6E64; }
+.src .c { color: #7A838E; } .src .n { color: #A15F00; }
+.notes { list-style: none; margin: 1mm 0 0; padding: 0; display: grid; gap: 1.6mm; font-size: 9.2pt; }
+.notes li { display: grid; grid-template-columns: 22mm 1fr; gap: 3mm; }
+.notes .ln { color: var(--n1); font-weight: 600; font-size: 8.5pt; padding-top: .5pt; }
+.code-two { gap: 4mm; }
+svg text { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }

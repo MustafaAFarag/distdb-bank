@@ -13,11 +13,13 @@ Python REST API that handles failed transactions and dead nodes.
 | Mohamed Samir Abdallah | 23011475 |
 | Abdelrahman Ibrahim Desouky | 23011100 |
 | Mustafa Ashraf Saad | 23012069 |
-| TODO: remaining members | |
+| Yousef Sherif Mohamed Samir | 23011187 |
+| Amr Sherif Soliman | 23011396 |
+| Mohaymen Hany Mohamed | 23011572 |
 
 **Report:** [`docs/report.pdf`](docs/report.pdf) (source: [`docs/report.md`](docs/report.md))
 
-**How it works, in 5 visual pages:** [`docs/how-it-works.pdf`](docs/how-it-works.pdf) (built from `results/` by `docs/guide/build.py`)
+**How it works, in 7 visual pages:** [`docs/how-it-works.pdf`](docs/how-it-works.pdf) (built from `results/` by `docs/guide/build.py`)
 
 ## Brief requirements and where they are done
 
