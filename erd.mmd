@@ -1,0 +1,21 @@
+erDiagram
+    ACCOUNTS ||--o{ TRANSFERS : "from_account (sender)"
+    ACCOUNTS ||--o{ TRANSFERS : "to_account (recipient)"
+
+    ACCOUNTS {
+        uuid id PK "default gen_random_uuid()"
+        text name
+        decimal balance "CHECK (balance >= 0)"
+        text idempotency_key "UNIQUE, optional"
+        timestamptz created_at
+    }
+
+    TRANSFERS {
+        uuid id PK "default gen_random_uuid()"
+        text idempotency_key "UNIQUE — exactly-once"
+        uuid from_account FK
+        uuid to_account FK "CHECK (from_account <> to_account)"
+        decimal amount "CHECK (amount > 0)"
+        text status "default 'completed'"
+        timestamptz created_at
+    }

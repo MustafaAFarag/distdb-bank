@@ -1,0 +1,4 @@
+phase 1: 180/180 accounts created concurrently in 1.4s
+phase 2: 180/180 hot-account transfers succeeded, 11 transaction retries absorbed, 10.1s
+phase 3: 180/180 replayed inserts returned the original account, accounts before=190 after=190 no_duplicates=True
+money before=100000.0000 after=280000.0000 expected=280000.0000 conserved=True

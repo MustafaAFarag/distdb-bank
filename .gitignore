@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+cockroach/
+cockroach-data/
+.DS_Store
+Thumbs.db
+*.log
+Dist DB Final Project.pdf

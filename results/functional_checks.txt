@@ -1,0 +1,38 @@
+accounts: from=0a03be7a-c022-41ce-afd2-fce26a0bcdbd to=2c6e1316-ed7e-4247-84a5-da0ed3df669f
+
+$ GET /accounts/{from} (before)
+{"id":"0a03be7a-c022-41ce-afd2-fce26a0bcdbd","name":"Account 9","balance":"10000.0000","serving_node":2}  -> HTTP 200
+
+$ POST /transfers 250, key demo-1
+{"id":"3cbcd30d-d791-4939-b802-863eb2c42069","duplicated":false,"idempotency_key":"demo-1","retries":0,"serving_node":2}  -> HTTP 201
+
+$ POST /transfers same request again, key demo-1 (client retry)
+{"id":"3cbcd30d-d791-4939-b802-863eb2c42069","duplicated":true,"idempotency_key":"demo-1","retries":0,"serving_node":1}  -> HTTP 200
+
+$ GET /accounts/{from} (after: moved once)
+{"id":"0a03be7a-c022-41ce-afd2-fce26a0bcdbd","name":"Account 9","balance":"9750.0000","serving_node":3}  -> HTTP 200
+
+$ GET /accounts/{to} (after: moved once)
+{"id":"2c6e1316-ed7e-4247-84a5-da0ed3df669f","name":"Account 7","balance":"10250.0000","serving_node":3}  -> HTTP 200
+
+$ POST /transfers key demo-1 reused with a different amount
+{"detail":"idempotency key already used for a different transfer"}  -> HTTP 409
+
+$ POST /transfers without Idempotency-Key
+{"detail":"Idempotency-Key header is required"}  -> HTTP 400
+
+$ POST /transfers more than the balance
+{"detail":"insufficient funds"}  -> HTTP 400
+
+$ POST /transfers to an unknown account
+{"detail":"account not found: 00000000-0000-0000-0000-000000000001"}  -> HTTP 404
+
+$ POST /transfers to the same account
+{"detail":"from_account and to_account must differ"}  -> HTTP 422
+
+$ POST /transfers with an invalid id
+  -> HTTP 422
+
+$ POST /accounts negative balance
+  -> HTTP 422
+

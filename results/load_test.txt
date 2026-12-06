@@ -1,0 +1,15 @@
+
+===== LOAD TEST RESULTS =====
+clients=8 requests/client=25 total=200
+elapsed=4.4s  throughput=45.4 req/s
+latency p50=79ms p95=499ms max=1937ms
+  duplicate_hits: 37
+  node_1: 65
+  node_2: 62
+  node_3: 73
+  ok: 200
+  retries: 11
+money before=100000.0000  after=100000.0000  conserved=True
+transfer rows in DB: 164
+range leaseholders per node (bank database): {1: 6, 2: 5, 3: 1}
+idempotency exercised (37 duplicate sends), no double-apply: True
