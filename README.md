@@ -6,7 +6,14 @@ Computers and Data Sciences, Alexandria University.
 A simple banking transfer system on a 3-node CockroachDB v23.1 cluster, with a
 Python REST API that handles failed transactions and dead nodes.
 
-**Team:** TODO: team member names + student IDs
+**Team:**
+
+| Name | Student ID |
+|---|---|
+| Mohamed Samir Abdallah | 23011475 |
+| Abdelrahman Ibrahim Desouky | 23011100 |
+| Mustafa Ashraf Saad | 23012069 |
+| TODO: remaining members | |
 
 **Report:** [`docs/report.pdf`](docs/report.pdf) (source: [`docs/report.md`](docs/report.md))
 

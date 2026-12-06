@@ -4,7 +4,15 @@
 Faculty of Computers and Data Sciences, Alexandria University
 Professor: Dr. Hatem. TAs: Eng Zeina Sherif, Aly Sewelam
 
-**Team:** TODO: team member names + student IDs
+**Team:**
+
+| Name | Student ID |
+|---|---|
+| Mohamed Samir Abdallah | 23011475 |
+| Abdelrahman Ibrahim Desouky | 23011100 |
+| Mustafa Ashraf Saad | 23012069 |
+| TODO: remaining members | |
+
 
 **Application topic:** 1. Simple banking transfer system
 **Repository:** https://github.com/MustafaAFarag/distdb-bank
